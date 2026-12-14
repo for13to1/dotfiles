@@ -8,7 +8,7 @@
 
 - **基础设施**（`_` 前缀：`_install`/`_bootstrap`/`_scripts`/`_docs`/`_setup`/`_tests`/`_vendor`）：安装、部署、测试与文档，只存在于仓库内，不部署到用户环境。
 - **本地配置**（`~/.zshrc.local`、`~/.gitconfig.local`）：每台机器独有，不纳入版本控制。
-- **配置包**（`agents`/`zsh`/`git`/`vim`/`nvim`/`tmux`/`ripgrep`）：由 GNU Stow 软链接部署到 `~`；模块清单见 `_scripts/modules.conf`（单一真值源，`bootstrap.sh` 与 `make sync` 共同读取）。
+- **配置包**（`agents`/`zsh`/`git`/`vim`/`nvim`/`tmux`/`ripgrep`/`npm`）：由 GNU Stow 软链接部署到 `~`；模块清单见 `_scripts/modules.conf`（单一真值源，`bootstrap.sh` 与 `make sync` 共同读取）。
 
 `vscode/` 暂为配置备份，`proj-setup/` 是项目工具与模板，均不参与 Stow 部署。
 
@@ -23,6 +23,7 @@ dotfiles/
 ├── nvim/                       # Stow 包：Neovim 配置
 ├── tmux/                       # Stow 包：tmux 配置
 ├── ripgrep/                    # Stow 包：ripgrep 配置
+├── npm/                        # Stow 包：npm 配置
 ├── vscode/                     # VSCode 配置备份
 ├── proj-setup/                 # 项目配置工具及模板
 ├── _install/                   # 软件安装：按分组安装+npm/uv/go 生态安装
