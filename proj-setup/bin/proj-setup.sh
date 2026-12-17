@@ -42,6 +42,9 @@ BASE_TEMPLATES_DIR="${TEMPLATES_DIR}/base"
 VCS_TEMPLATES_DIR="${TEMPLATES_DIR}/vcs"
 LANGUAGE_TEMPLATES_DIR="${TEMPLATES_DIR}/language"
 
+# Not local: the EXIT trap runs after main returns, when a local would be gone.
+copied_files=""
+
 # ── List available sub-template names under a template dir (comma-separated) ──
 list_template_names() {
     local dir="$1"
@@ -148,7 +151,6 @@ main() {
     local available_vcs=""
     local available_langs=""
     local project_name=""
-    local copied_files=""
 
     # Parse arguments.
     while [[ $# -gt 0 ]]; do
