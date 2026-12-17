@@ -18,7 +18,7 @@ dotfiles/
 
 ## 随仓技能 (Bundled Skills)
 
-随仓技能为随本仓库直接分发并版本管理的实体目录，采用静态脚本结构化提取与 LLM 语义判断结合的方式运行：
+随仓技能直接保存在本仓库中，与配置一起维护。各技能结合脚本分析与 LLM 判断完成任务：
 
 - **`commit-summarizer`**：通过 `analyze_staged.py` 解析暂存区文件变更、重构信号与模块分布，输出结构化 JSON 并生成提交信息。
 - **`pdf2md-polish`**：通过 `polish.py` 修复 PDF 提取 Markdown 的断行、标题层级与中英空格混排。

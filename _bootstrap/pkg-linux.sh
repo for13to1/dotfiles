@@ -60,23 +60,6 @@ main() {
         install_bootstrap_groups apt
         hint_optional_groups apt "$DOTFILES_DIR"
 
-        # apt lacks fnm/rustup/uv; fill the gap with their official
-        # installers. (brew/pacman provide them via default groups, so only
-        # apt runs this single script; it skips anything already installed.)
-        if [[ -f "$DOTFILES_DIR/_install/install-by-curl.sh" \
-              && -z "${DOTFILES_SKIP_ECOSYSTEM_TOOLS:-}" ]]; then
-            if bash "$DOTFILES_DIR/_install/install-by-curl.sh"; then
-                ok "fnm/rustup/uv installed"
-            else
-                warn "fnm/rustup/uv install failed; run 'bash _install/install-by-curl.sh' later to retry"
-                if confirm "Continue with the remaining setup? [Y/n]: " 1; then
-                    warn "Continuing with the remaining setup"
-                else
-                    error "Stopped bootstrap as requested"
-                fi
-            fi
-        fi
-
         # Ensure en_US.UTF-8 locale exists to avoid stow/perl locale warnings.
         if command -v locale-gen &>/dev/null \
            && ! locale -a 2>/dev/null | grep -qiE 'en_US\.utf-?8'; then

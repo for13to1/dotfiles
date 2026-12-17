@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _install/eco.sh — unified lifecycle entrypoint for ecosystem CLIs.
+# _install/eco.sh — lifecycle entrypoint for the tools in eco.conf.
 #
 # Thin proxy over the npm/uv/go/cargo channels: it does syntax checking,
 # bin→pkg resolution, confirmation, and rendering — then dispatches dumb
@@ -829,7 +829,7 @@ main() {
                 # DOTFILES_SKIP_ECOSYSTEM_TOOLS gates the manifest (bootstrap)
                 # path only; an explicit named install is never skipped.
                 if [[ -n "${DOTFILES_SKIP_ECOSYSTEM_TOOLS:-}" ]]; then
-                    info "DOTFILES_SKIP_ECOSYSTEM_TOOLS is set; skipping $internal ecosystem tool install"
+                    info "DOTFILES_SKIP_ECOSYSTEM_TOOLS is set; skipping $internal tool install"
                     return 0
                 fi
                 if (( $(conf_channel_row_count "$ch") == 0 )); then

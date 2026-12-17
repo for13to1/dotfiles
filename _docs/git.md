@@ -1,12 +1,12 @@
 # Git 全局配置
 
-`git` 模块提供用户级 Git 基础配置、排除规则及提交前质量钩子。
+`git` 模块提供用户级 Git 基础配置、排除规则，以及本仓库推送前运行的检查钩子。
 
 ## 目录与文件布局
 
 - `git/.gitconfig`：主配置文件，Stow 软链接至 `~/.gitconfig`。包含默认分支、编码、LFS 过滤器与局部配置包含规则。
 - `git/.config/git/ignore`：用户级全局忽略文件，Stow 软链接至 `~/.config/git/ignore`，由 `core.excludesFile` 引用。默认忽略 `.codegraph/` 等本地工具索引。
-- `~/.gitconfig.local`：本地身份文件（未纳入版本控制）。由 `bootstrap.sh` 在首次运行时引导创建，通过 `[include]` 引入主配置。
+- `~/.gitconfig.local`：本地身份文件（未纳入版本控制）。由 `bootstrap.sh` 在首次运行时引导创建，由主配置通过 `[include]` 引入。
 
 ## 文件系统大小写处理
 

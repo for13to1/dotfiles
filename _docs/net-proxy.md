@@ -35,7 +35,7 @@ net_proxy help                       # 显示帮助信息
 | `all_proxy` / `ALL_PROXY` | `<scheme>://<host:port>` | 全协议代理，协议由 `scheme` 参数决定 |
 | `no_proxy` / `NO_PROXY` | `localhost,127.0.0.1,0.0.0.0,::1` | 本地与回环地址排除列表 |
 
-执行 `net_proxy off` 时清空上述代理变量（`no_proxy` / `NO_PROXY` 保持保留）。
+执行 `net_proxy off` 时清空上述代理变量（`no_proxy` / `NO_PROXY` 保留原值）。
 
 ## 协议与行为说明
 

@@ -1735,29 +1735,6 @@ HOME="$ECO_HOME" DOTFILES_NON_INTERACTIVE=1 DOTFILES_ACCEPT_INSTALLS=wrangler \
 [[ "$(grep -c 'npm install -g ' "$FNM_LOG" || true)" == 0 ]] \
     || fail "DOTFILES_ACCEPT_TOOLS must no longer pre-approve anything"
 
-# ── curl channel (preserved) ────────────────────────────────────
-MOCK_CURL_BIN="$TMP/mock-curl-bin"
-mkdir -p "$MOCK_CURL_BIN"
-cat > "$MOCK_CURL_BIN/curl" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$CURL_LOG"
-printf '%s\n' '#!/usr/bin/env sh' 'exit 0'
-EOF
-chmod +x "$MOCK_CURL_BIN/curl"
-export CURL_LOG="$TMP/curl.log"
-: > "$CURL_LOG"
-
-HOME="$TMP/curl-home" PATH="$MOCK_CURL_BIN:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-curl.sh" >/dev/null
-[[ "$(wc -l < "$CURL_LOG" | tr -d ' ')" == 3 ]] \
-    || fail "default tools should download all three official installers without prompting"
-while IFS= read -r args; do
-    [[ "$args" == *"--proto =https"* ]] || fail "curl must require HTTPS"
-    [[ "$args" == *"--tlsv1.2"* ]] || fail "curl must require TLS 1.2 or newer"
-    [[ "$args" == *"--fail"* && "$args" == *"--show-error"* && "$args" == *"--location"* ]] \
-        || fail "curl must use hardened failure and redirect handling"
-done < "$CURL_LOG"
-
 # ── cargo channel honesty ───────────────────────────
 # A broken cargo (install --list fails) must not read as "nothing installed":
 # that used to report "all installed cargo CLIs are up to date" with exit 0.
