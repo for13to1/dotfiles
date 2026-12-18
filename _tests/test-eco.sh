@@ -237,15 +237,9 @@ elif [[ "$*" == *'npm install -g'* ]]; then
     if [[ -n "${MOCK_LS_FILE:-}" && -n "${MOCK_LS_AFTER:-}" ]]; then
         printf '%s' "$MOCK_LS_AFTER" > "$MOCK_LS_FILE"
     fi
-    # Real npm links every executable the package declares into <prefix>/bin
-    # (which is $HOME/.local/bin: the npm prefix IS the CLI prefix). The
-    # package.json "bin" field is the authority, not the package name —
-    # A multi-bin package links several executables (the fixture's typescript:
-    # tsc + tsserver); @vercel/ncc ships ncc. Reading it here is
-    # what makes install verification testable for a package whose bins differ
-    # from its name.
-    # MOCK_NOBIN_PKG makes a package ship nothing (the registry's "ruff"), so
-    # install verification can be tested against a real no-bin outcome.
+    # Real npm links the package's declared bins into <prefix>/bin, which is
+    # $HOME/.local/bin. Read them from package.json: the "bin" field, not the
+    # package name, is the authority. MOCK_NOBIN_PKG ships none.
     spec=""; bins=""
     if [[ -n "${MOCK_NOBIN_PKG:-}" && "${*: -1}" == "$MOCK_NOBIN_PKG" ]]; then
         :  # a package that ships no bin leaves nothing behind
@@ -341,12 +335,9 @@ grep -q '@openai/codex' "$FNM_LOG" \
 [[ "$(grep -c 'npm install -g ' "$FNM_LOG" || true)" == 8 ]] \
     || fail "-y must install all eight n-rows, got $(grep -c 'npm install -g ' "$FNM_LOG" || true)"
 
-# Seat all conf bins to prevent manifest installs from triggering in later tests.
-# eco_conf_load no longer runs at source time (it moved into channel_dispatch so
-# a broken manifest cannot take --help away), so it must be called here — and
-# the loop must assert it has something to seat, or an empty array turns this
-# whole block into a silent no-op and every later "manifest install must not
-# trigger" assertion passes vacuously.
+# Seat all conf bins so later manifest installs do not trigger. eco_conf_load
+# is called here because channel_dispatch loads the manifest; the loop below
+# asserts the arrays are non-empty so an empty conf cannot pass silently.
 # shellcheck disable=SC1091
 source "$ROOT/_install/install-by-npm.sh"
 eco_conf_load || fail "the npm channel must load the real eco.conf"
@@ -1042,6 +1033,24 @@ HOME="$CARGO_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$NOCARGO_BIN:/nonexistent" \
 grep -q 'skipping Rust CLI lifecycle' "$TMP/cargo-missing.out" \
     || fail "missing cargo must warn and skip"
 
+# cargo off PATH (rustup lands in ~/.cargo/bin; bootstrap never sources
+# .zshrc): the channel must still find it. PATH holds no cargo here.
+CARGO_OFFPATH_BIN="$TMP/cargo-offpath-bin"
+CARGO_OFFPATH_HOME="$TMP/cargo-offpath-home"
+mkdir -p "$CARGO_OFFPATH_BIN" "$CARGO_OFFPATH_HOME/.cargo/bin"
+for cmd in env dirname bash awk sed grep cat; do
+    ln -sf "$(command -v "$cmd")" "$CARGO_OFFPATH_BIN/$cmd"
+done
+cp "$MOCK_CARGO/cargo" "$CARGO_OFFPATH_HOME/.cargo/bin/cargo"
+: > "$CARGO_LOG"
+HOME="$CARGO_OFFPATH_HOME" PATH="$CARGO_OFFPATH_BIN" \
+    bash "$ROOT/_install/install-by-cargo.sh" --installed >"$TMP/cargo-offpath.out" 2>&1 \
+    || fail "cargo seated in ~/.cargo/bin must be found off PATH"
+[[ -s "$CARGO_LOG" ]] \
+    || fail "the ~/.cargo/bin/cargo fallback must be the one that runs"
+! grep -q 'cargo not found' "$TMP/cargo-offpath.out" \
+    || fail "an off-PATH ~/.cargo/bin/cargo must not be reported missing"
+
 # Manifest install: rust channel has no conf rows → nothing to do.
 : > "$CARGO_LOG"
 HOME="$CARGO_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$MOCK_CARGO:/usr/bin:/bin" \
@@ -1405,12 +1414,9 @@ grep -qE -- 'npm uninstall -g --prefix [^ ]+ @vercel/ncc$' "$FNM_LOG" \
     || fail "a bin-name uninstall must uninstall the owning package"
 
 # ── a package may ship several bins; every one of them is a door to it ──
-# The fixture's typescript links tsc AND tsserver (TS 5.x shipped both). The
-# snapshot keys the row on the primary
-# bin, but the package is the operating entity: updating or uninstalling
-# through ANY of its bins must reach the package, and through its package name
-# must too. A secondary bin that resolves to "not installed" while the user is
-# looking straight at it is the same lie as before, one column over.
+# The typescript fixture links tsc and tsserver. Any of its bins, or the
+# package name, must update or uninstall the package; a secondary bin must not
+# read as "not installed".
 MULTIBIN_HOME="$TMP/multibin-home"
 MULTIBIN_LS="$TMP/multibin-ls.json"
 mkdir -p "$MULTIBIN_HOME/.local/bin" "$MULTIBIN_HOME/.local/lib/node_modules/typescript"

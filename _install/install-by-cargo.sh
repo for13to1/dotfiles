@@ -16,8 +16,22 @@ source "$SCRIPT_DIR/../_scripts/cli-lifecycle.sh"
 # paths cannot drift apart (same trick as npm's LOCAL_PREFIX).
 CARGO_ROOT="${ECO_BIN_DIR%/*}"
 
+# cargo may live off PATH: rustup's installer writes ~/.cargo/bin
+# (--no-modify-path), Homebrew's rustup is keg-only on Apple Silicon. zshrc
+# patches PATH for interactive shells; fall back for bootstrap runs.
 find_cargo_bin() {
-    command -v cargo
+    if command -v cargo &>/dev/null; then
+        command -v cargo
+        return
+    fi
+    local candidate
+    for candidate in "$HOME/.cargo/bin/cargo" \
+                     "/opt/homebrew/opt/rustup/bin/cargo"; do
+        if [[ -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return
+        fi
+    done
 }
 
 # Channel runtime gate: a missing cargo skips every verb cleanly.
