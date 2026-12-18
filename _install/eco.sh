@@ -369,7 +369,7 @@ warn_ghost() {
 # warned and skipped; a name no row claims is reported as not installed.
 # The user-facing channel is needed to consult the manifest while translating.
 prune_absent_targets() {
-    local verb="$1" ch="$2" snapshot="$3" internal i bin row rbin rpkg rflag
+    local verb="$1" ch="$2" snapshot="$3" internal i bin row rbin rpkg rflag snap_pkg _rbin
     internal="$(channel_name "$ch")"
     local -a kb=() kp=() kf=()
     for i in "${!TARGET_BINS[@]}"; do
@@ -379,6 +379,19 @@ prune_absent_targets() {
             if ! row_on_disk "$snapshot" "$bin"; then
                 warn_ghost "$verb" "$bin" "$internal"
                 continue
+            fi
+            # go: two packages can ship a bin of the same name, so an explicit
+            # package path must match the installed one — otherwise update
+            # overwrites another tool and uninstall deletes it.
+            if [[ "$ch" == "go" && "${TARGET_PKGS[i]}" != "$bin" ]]; then
+                snap_pkg=""
+                if row="$(installed_row_for "$snapshot" "$bin")"; then
+                    read -r _rbin snap_pkg <<<"$row"
+                fi
+                if [[ -n "$snap_pkg" && "$snap_pkg" != "${TARGET_PKGS[i]}" ]]; then
+                    warn "$bin is installed from $snap_pkg, not ${TARGET_PKGS[i]}; skipping $verb"
+                    continue
+                fi
             fi
             # A raw bin name (ncc) still carries the bin as its pkg. Adopt the
             # snapshot's package when nothing else identifies the target; a

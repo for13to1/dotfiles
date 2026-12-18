@@ -911,6 +911,24 @@ for named in "update -y" "uninstall -y"; do
         || fail "a go package path must resolve to its installed bin ('$named')"
 done
 
+# Same bin name from a different package: update/uninstall must refuse.
+: > "$GO_LOG"
+: > "$GO_HOME/.local/bin/staticcheck"
+chmod +x "$GO_HOME/.local/bin/staticcheck"
+for verb in update uninstall; do
+    env "${GO_PKG_ENV[@]}" HOME="$GO_HOME" DOTFILES_NON_INTERACTIVE=1 \
+        PATH="$MOCK_GO:/usr/bin:/bin" \
+        bash "$ECO" go "$verb" -y example.org/other/staticcheck \
+        >"$TMP/go-mismatch.out" 2>&1 \
+        || fail "a mismatched go package path must skip cleanly ('$verb')"
+    grep -q 'is installed from honnef.co/go/tools/cmd/staticcheck' "$TMP/go-mismatch.out" \
+        || fail "a mismatched go package path must name the installed package ('$verb')"
+    [[ -x "$GO_HOME/.local/bin/staticcheck" ]] \
+        || fail "a mismatched go package path must not touch the installed binary ('$verb')"
+    [[ ! -s "$GO_LOG" ]] \
+        || fail "a mismatched go package path must run nothing ('$verb')"
+done
+
 # A bin name is the identity users type, but it is not what `go install`
 # takes. The snapshot's third column carries the package path, so update by
 # bin must reinstall from that path — `go install staticcheck@latest` is a
