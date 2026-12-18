@@ -293,11 +293,11 @@ eco_manifest_install() {
 #   0  success (a missing runtime during --install-manifest is a clean skip)
 #   1  failure
 #   2  usage error
-#   3  runtime unavailable, nothing executed (one-shot verbs only, so a caller
+#   3  runtime unavailable, nothing executed (per-target verbs only, so a caller
 #      can tell "skipped" from "completed")
 #
-#   channel_dispatch <conf_channel> <ensure> <install-one> <update-one> \
-#                    <uninstall-one> <list> <installed> <outdated> <manifest> \
+#   channel_dispatch <conf_channel> <ensure> <install-target> <update-target> \
+#                    <uninstall-target> <list> <installed> <outdated> <manifest> \
 #                    [verb…]
 #
 # Passed positionally because bash 3.2 has no namerefs.
@@ -305,7 +305,7 @@ eco_manifest_install() {
 # The manifest is loaded here, after the help guard, rather than at channel
 # source time: a broken eco.conf is exactly when the usage text is worth
 # reading, so --help must not depend on it. Every other verb does.
-CHANNEL_VERBS='--list, --installed, --outdated, --install-manifest, --install-one, --update-one, --uninstall-one'
+CHANNEL_VERBS='--list, --installed, --outdated, --install-manifest, --install-target, --update-target, --uninstall-target'
 
 channel_usage() {
     printf 'usage: %s %s | -h|--help\n' "${0##*/}" "$CHANNEL_VERBS"
@@ -366,22 +366,22 @@ channel_dispatch() {
             "$act_manifest"
             return $?
             ;;
-        --install-one|--update-one|--uninstall-one)
+        --install-target|--update-target|--uninstall-target)
             shift
             (($# >= 2)) || { warn "usage: ${0##*/} $verb <bin> <pkg> [flag]"; return 2; }
-            # 3, not 0: an explicit one-shot request must not be reported as
+            # 3, not 0: an explicit single-target request must not be reported as
             # completed when the runtime was never there.
             "$ensure" || return 3
             case "$verb" in
-                --install-one)   "$act_install"   "$1" "$2" "${3:-}" ;;
-                --update-one)    "$act_update"    "$1" "$2" "${3:-}" ;;
-                --uninstall-one) "$act_uninstall" "$1" "$2" "${3:-}" ;;
+                --install-target)   "$act_install"   "$1" "$2" "${3:-}" ;;
+                --update-target)    "$act_update"    "$1" "$2" "${3:-}" ;;
+                --uninstall-target) "$act_uninstall" "$1" "$2" "${3:-}" ;;
             esac
             return $?
             ;;
         *)
             # 1, not 2: the verb itself is wrong. 2 stays reserved for "right
-            # verb, unusable arguments" (the one-shot guard above).
+            # verb, unusable arguments" (the per-target guard above).
             warn "unknown option '$verb' (supported: $CHANNEL_VERBS, -h|--help)"
             return 1
             ;;

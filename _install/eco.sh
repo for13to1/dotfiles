@@ -3,7 +3,7 @@
 #
 # Thin proxy over the npm/uv/go/cargo channels: it does syntax checking,
 # bin→pkg resolution, confirmation, and rendering — then dispatches dumb
-# one-shot commands to the owning channel.
+# per-target commands to the owning channel.
 #
 #   eco <node|py|go|rust> list
 #   eco <node|py|go|rust> install [pkg…]
@@ -484,7 +484,7 @@ print_plan() {
 # One batch confirm covers every target (default N). `-y` (ECO_ASSUME_YES)
 # skips it. In non-interactive mode without -y nothing is approved, which is
 # what keeps bootstrap and CI from mutating a machine by accident.
-# Approved targets execute one-by-one via the channel's dumb one-shot verb;
+# Approved targets execute one-by-one via the channel's dumb per-target verb;
 # a failed row warns and continues, the aggregate exit code reports any failure.
 batch_confirm_and_run() {
     local verb="$1" ch="$2"
@@ -513,11 +513,11 @@ batch_confirm_and_run() {
     local count=${#TARGET_BINS[@]}
     (( count > 0 )) || { info "nothing to $verb"; return 0; }
 
-    local verb_one doing done_w prompt_verb
+    local verb_target doing done_w prompt_verb
     case "$verb" in
-        install)   verb_one="--install-one";   doing="installing";   done_w="installed";   prompt_verb="Install" ;;
-        update)    verb_one="--update-one";    doing="updating";     done_w="updated";     prompt_verb="Update" ;;
-        uninstall) verb_one="--uninstall-one"; doing="uninstalling"; done_w="uninstalled"; prompt_verb="Uninstall" ;;
+        install)   verb_target="--install-target";   doing="installing";   done_w="installed";   prompt_verb="Install" ;;
+        update)    verb_target="--update-target";    doing="updating";     done_w="updated";     prompt_verb="Update" ;;
+        uninstall) verb_target="--uninstall-target"; doing="uninstalling"; done_w="uninstalled"; prompt_verb="Uninstall" ;;
     esac
 
     # Show what is about to move, before asking, so a confirmation is not blind.
@@ -546,23 +546,23 @@ batch_confirm_and_run() {
     # that state is the same for the whole batch: collect the successes, read
     # the snapshot once. Install needs no such read in the common case, so it
     # verifies in place.
-    local after="" rc=0 one_rc state_unknown=0
+    local after="" rc=0 target_rc state_unknown=0
     local i bin new_ver cur_ver
     local -a done_bins=()
     for i in "${!auth_bins[@]}"; do
         bin="${auth_bins[i]}"
         info "$doing $bin (${auth_pkgs[i]}) via $internal..."
-        one_rc=0
-        bash "$script" "$verb_one" "$bin" "${auth_pkgs[i]}" "${auth_flags[i]}" || one_rc=$?
+        target_rc=0
+        bash "$script" "$verb_target" "$bin" "${auth_pkgs[i]}" "${auth_flags[i]}" || target_rc=$?
         # Exit 3 is the channel's "runtime unavailable, nothing done" signal:
         # a missing fnm/uv/go/cargo skips cleanly during bootstrap, but an
-        # explicit one-shot request must not be reported as completed.
-        if (( one_rc == 3 )); then
+        # explicit single-target request must not be reported as completed.
+        if (( target_rc == 3 )); then
             warn "$bin was not $done_w ($internal runtime unavailable)"
             rc=1
             continue
         fi
-        if (( one_rc != 0 )); then
+        if (( target_rc != 0 )); then
             warn "$bin $verb failed; retry manually later"
             rc=1
             continue

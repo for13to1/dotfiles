@@ -349,37 +349,37 @@ for bin in "${ECO_CONF_BINS[@]}"; do
     chmod +x "$NPM_HOME/.local/bin/$bin" 2>/dev/null || true
 done
 
-# --install-one: dumb exec, no confirm, carries flag.
+# --install-target: dumb exec, no confirm, carries flag.
 : > "$FNM_LOG"
 HOME="$NPM_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$NPM_BIN:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-npm.sh" --install-one wrangler wrangler "--allow-scripts=esbuild,workerd" \
-    >/dev/null 2>&1 || fail "--install-one must not fail"
+    bash "$ROOT/_install/install-by-npm.sh" --install-target wrangler wrangler "--allow-scripts=esbuild,workerd" \
+    >/dev/null 2>&1 || fail "--install-target must not fail"
 grep -qE -- 'npm install -g --prefix [^ ]+ --allow-scripts=esbuild,workerd wrangler$' "$FNM_LOG" \
-    || fail "--install-one must carry the flag"
+    || fail "--install-target must carry the flag"
 
-# --install-one with a missing runtime skips with the dedicated "nothing done"
+# --install-target with a missing runtime skips with the dedicated "nothing done"
 # code (3), so the caller can tell a skip from a completed install.
 rc=0
 FNM_PREFIX="" HOME="$NPM_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$NPM_BIN:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-npm.sh" --install-one foo foo-pkg >/dev/null 2>&1 || rc=$?
+    bash "$ROOT/_install/install-by-npm.sh" --install-target foo foo-pkg >/dev/null 2>&1 || rc=$?
 [[ "$rc" == 3 ]] \
     || fail "a missing runtime must signal 'nothing done' (exit 3), got $rc"
 
-# --update-one: upgrades with @latest.
+# --update-target: upgrades with @latest.
 : > "$FNM_LOG"
 HOME="$NPM_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$NPM_BIN:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-npm.sh" --update-one wrangler wrangler "--allow-scripts=esbuild,workerd" \
-    >/dev/null 2>&1 || fail "--update-one must not fail"
+    bash "$ROOT/_install/install-by-npm.sh" --update-target wrangler wrangler "--allow-scripts=esbuild,workerd" \
+    >/dev/null 2>&1 || fail "--update-target must not fail"
 grep -qE -- 'npm install -g --prefix [^ ]+ --allow-scripts=esbuild,workerd wrangler@latest' "$FNM_LOG" \
-    || fail "--update-one must upgrade with @latest and carry the flag"
+    || fail "--update-target must upgrade with @latest and carry the flag"
 
-# --uninstall-one: removes via npm.
+# --uninstall-target: removes via npm.
 : > "$FNM_LOG"
 HOME="$NPM_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$NPM_BIN:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-npm.sh" --uninstall-one wrangler wrangler "" \
-    >/dev/null 2>&1 || fail "--uninstall-one must not fail"
+    bash "$ROOT/_install/install-by-npm.sh" --uninstall-target wrangler wrangler "" \
+    >/dev/null 2>&1 || fail "--uninstall-target must not fail"
 grep -qE -- 'npm uninstall -g --prefix [^ ]+ wrangler$' "$FNM_LOG" \
-    || fail "--uninstall-one must uninstall the package"
+    || fail "--uninstall-target must uninstall the package"
 
 # --outdated: machine rows, query failure → rc 1.
 : > "$FNM_LOG"
@@ -426,7 +426,7 @@ grep -q '@biomejs/biome 1.9.4 ?' "$TMP/npm-list-qfail.out" \
 : > "$FNM_LOG"
 HOME="$NPM_HOME" DOTFILES_NON_INTERACTIVE=1 MOCK_ALLOW_SCRIPTS=0 \
     PATH="$NPM_BIN:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-npm.sh" --install-one opencode opencode-ai "--allow-scripts=opencode-ai" \
+    bash "$ROOT/_install/install-by-npm.sh" --install-target opencode opencode-ai "--allow-scripts=opencode-ai" \
     >"$TMP/npm-quirk.out" 2>&1 || fail "installing without --allow-scripts support must not fail"
 grep -q 'does not support --allow-scripts' "$TMP/npm-quirk.out" \
     || fail "a dropped --allow-scripts must be reported"
@@ -526,36 +526,36 @@ HOME="$UV_HOME" DOTFILES_NON_INTERACTIVE=1 \
 [[ ! -s "$UV_LOG" ]] \
     || fail "a uv CLI already on PATH must not be reinstalled"
 
-# --update-one: goes through uv tool upgrade.
+# --update-target: goes through uv tool upgrade.
 mkdir -p "$UV_HOME/.local/bin"
 touch "$UV_HOME/.local/bin/ruff" "$UV_HOME/.local/bin/yt-dlp"
 chmod +x "$UV_HOME/.local/bin/ruff" "$UV_HOME/.local/bin/yt-dlp"
 : > "$UV_LOG"
 HOME="$UV_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$MOCK_UV:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-uv.sh" --update-one ruff ruff "" >/dev/null 2>&1 \
-    || fail "--update-one must not fail"
+    bash "$ROOT/_install/install-by-uv.sh" --update-target ruff ruff "" >/dev/null 2>&1 \
+    || fail "--update-target must not fail"
 grep -q '^tool upgrade ruff$' "$UV_LOG" \
     || fail "the ruff upgrade must go through uv tool upgrade"
 
-# --uninstall-one: goes through uv tool uninstall.
+# --uninstall-target: goes through uv tool uninstall.
 : > "$UV_LOG"
 HOME="$UV_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$MOCK_UV:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-uv.sh" --uninstall-one ruff ruff "" >/dev/null 2>&1 \
-    || fail "--uninstall-one must not fail"
+    bash "$ROOT/_install/install-by-uv.sh" --uninstall-target ruff ruff "" >/dev/null 2>&1 \
+    || fail "--uninstall-target must not fail"
 grep -q '^tool uninstall ruff$' "$UV_LOG" \
     || fail "the ruff removal must go through uv tool uninstall"
 
-# --uninstall-one is a dumb exec: it always calls the uninstaller.
+# --uninstall-target is a dumb exec: it always calls the uninstaller.
 # The "PATH-only is not a candidate" guard lives in eco.sh's confirmation
 # flow and in go's prefix check — uv's native uninstall handles missing
 # tools by failing, which is honest.
 : > "$UV_LOG"
 rm -f "$UV_HOME/.local/bin/yt-dlp"
 HOME="$UV_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$TMP/uv-elsewhere:$MOCK_UV:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-uv.sh" --uninstall-one yt-dlp yt-dlp "" >/dev/null 2>&1 \
-    || fail "a uv uninstall-one must not fail"
+    bash "$ROOT/_install/install-by-uv.sh" --uninstall-target yt-dlp yt-dlp "" >/dev/null 2>&1 \
+    || fail "a uv uninstall-target must not fail"
 grep -q '^tool uninstall yt-dlp$' "$UV_LOG" \
-    || fail "uninstall-one must dispatch to uv tool uninstall"
+    || fail "uninstall-target must dispatch to uv tool uninstall"
 [[ -x "$TMP/uv-elsewhere/yt-dlp" ]] \
     || fail "a PATH-only yt-dlp must stay untouched"
 touch "$UV_HOME/.local/bin/yt-dlp"
@@ -765,7 +765,7 @@ HOME="$GO_HOME" PATH="$TMP/elsewhere:$MOCK_GO:/usr/bin:/bin" \
 [[ ! -s "$GO_LOG" ]] \
     || fail "a CLI already on PATH must not be reinstalled into ~/.local/bin"
 
-# --update-one: reinstalls at @latest.
+# --update-target: reinstalls at @latest.
 mkdir -p "$GO_HOME/.local/bin"
 touch "$GO_HOME/.local/bin/gopls"
 chmod +x "$GO_HOME/.local/bin/gopls"
@@ -773,8 +773,8 @@ chmod +x "$GO_HOME/.local/bin/gopls"
 HOME="$GO_HOME" DOTFILES_NON_INTERACTIVE=1 \
     MOCK_GO_PKG_gopls=golang.org/x/tools/gopls MOCK_GO_CUR_gopls=v0.18.0 \
     PATH="$MOCK_GO:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-go.sh" --update-one gopls golang.org/x/tools/gopls "" \
-    >/dev/null 2>&1 || fail "--update-one must not fail"
+    bash "$ROOT/_install/install-by-go.sh" --update-target gopls golang.org/x/tools/gopls "" \
+    >/dev/null 2>&1 || fail "--update-target must not fail"
 grep -q 'tool=golang.org/x/tools/gopls@latest' "$GO_LOG" \
     || fail "the gopls upgrade must reinstall its own module at @latest"
 
@@ -962,7 +962,7 @@ env "${GO_PKG_ENV[@]}" HOME="$GO_HOME" DOTFILES_NON_INTERACTIVE=1 \
     || fail "a package-path install of an installed tool must not reinstall it"
 rm -f "$GO_HOME/.local/bin/staticcheck"
 
-# --uninstall-one: removes the binary via rm. The fixture must carry Go module
+# --uninstall-target: removes the binary via rm. The fixture must carry Go module
 # metadata: the removal path refuses to delete a file that is not a Go binary
 # (ECO_BIN_DIR is shared with npm/uv, so a blind rm would delete their tool).
 mkdir -p "$GO_HOME/.local/bin"
@@ -971,8 +971,8 @@ chmod +x "$GO_HOME/.local/bin/gopls" "$GO_HOME/.local/bin/gofumpt"
 HOME="$GO_HOME" DOTFILES_NON_INTERACTIVE=1 \
     MOCK_GO_PKG_gopls=golang.org/x/tools/gopls MOCK_GO_CUR_gopls=v0.18.0 \
     PATH="$MOCK_GO:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-go.sh" --uninstall-one gopls golang.org/x/tools/gopls "" \
-    >/dev/null 2>&1 || fail "--uninstall-one must not fail"
+    bash "$ROOT/_install/install-by-go.sh" --uninstall-target gopls golang.org/x/tools/gopls "" \
+    >/dev/null 2>&1 || fail "--uninstall-target must not fail"
 [[ ! -e "$GO_HOME/.local/bin/gopls" ]] \
     || fail "the gopls binary must be removed"
 [[ -x "$GO_HOME/.local/bin/gofumpt" ]] \
@@ -984,7 +984,7 @@ HOME="$GO_HOME" DOTFILES_NON_INTERACTIVE=1 \
 rm -f "$GO_HOME/.local/bin/gofumpt"
 if HOME="$GO_HOME" DOTFILES_NON_INTERACTIVE=1 \
     PATH="$TMP/elsewhere:$MOCK_GO:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-go.sh" --uninstall-one gofumpt mvdan.cc/gofumpt "" \
+    bash "$ROOT/_install/install-by-go.sh" --uninstall-target gofumpt mvdan.cc/gofumpt "" \
     >"$TMP/go-p0.out" 2>&1; then
     fail "a PATH-only go uninstall must report that nothing was removed"
 fi
@@ -1079,29 +1079,29 @@ grep -q 'no missing rust CLIs selected' "$TMP/cargo-manifest.out" \
 [[ ! -s "$CARGO_LOG" ]] \
     || fail "an empty rust manifest must not run any cargo command"
 
-# --install-one: installs with --root ~/.local.
+# --install-target: installs with --root ~/.local.
 : > "$CARGO_LOG"
 HOME="$CARGO_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$MOCK_CARGO:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-cargo.sh" --install-one ripgrep ripgrep "" >/dev/null 2>&1 \
-    || fail "cargo --install-one must not fail"
+    bash "$ROOT/_install/install-by-cargo.sh" --install-target ripgrep ripgrep "" >/dev/null 2>&1 \
+    || fail "cargo --install-target must not fail"
 grep -q 'install --root' "$CARGO_LOG" \
     || fail "cargo install must use --root"
 grep -q 'ripgrep' "$CARGO_LOG" \
     || fail "cargo install must name the crate"
 
-# --update-one: --force with --root.
+# --update-target: --force with --root.
 : > "$CARGO_LOG"
 HOME="$CARGO_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$MOCK_CARGO:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-cargo.sh" --update-one ripgrep ripgrep "" >/dev/null 2>&1 \
-    || fail "cargo --update-one must not fail"
+    bash "$ROOT/_install/install-by-cargo.sh" --update-target ripgrep ripgrep "" >/dev/null 2>&1 \
+    || fail "cargo --update-target must not fail"
 grep -q 'install --force --root' "$CARGO_LOG" \
     || fail "cargo update must use --force --root"
 
-# --uninstall-one: cargo uninstall --root.
+# --uninstall-target: cargo uninstall --root.
 : > "$CARGO_LOG"
 HOME="$CARGO_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$MOCK_CARGO:/usr/bin:/bin" \
-    bash "$ROOT/_install/install-by-cargo.sh" --uninstall-one ripgrep ripgrep "" >/dev/null 2>&1 \
-    || fail "cargo --uninstall-one must not fail"
+    bash "$ROOT/_install/install-by-cargo.sh" --uninstall-target ripgrep ripgrep "" >/dev/null 2>&1 \
+    || fail "cargo --uninstall-target must not fail"
 grep -q 'uninstall --root' "$CARGO_LOG" \
     || fail "cargo uninstall must use --root"
 
@@ -2002,15 +2002,15 @@ if HOME="$UV_HOME" DOTFILES_NON_INTERACTIVE=1 \
     fail "a non-version uv latest must still fail the shape check"
 fi
 
-# ── one-shot verb arg guards ────────────────────────
-# --uninstall-one needs both <bin> and <pkg>; a one-arg call used to die on
+# ── per-target verb arg guards ────────────────────────
+# --uninstall-target needs both <bin> and <pkg>; a one-arg call used to die on
 # an unbound $2 instead of printing usage.
 for ch_script in install-by-npm.sh install-by-uv.sh install-by-go.sh install-by-cargo.sh; do
     HOME="$TMP/guard-home" PATH="$NPM_BIN:$MOCK_UV:$MOCK_GO:$MOCK_CARGO:/usr/bin:/bin" \
-        bash "$ROOT/_install/$ch_script" --uninstall-one only-bin \
-        >"$TMP/guard.out" 2>&1 && fail "$ch_script --uninstall-one with one arg must fail"
-    grep -q 'usage:.*--uninstall-one <bin> <pkg>' "$TMP/guard.out" \
-        || fail "$ch_script must print the --uninstall-one usage on a missing arg"
+        bash "$ROOT/_install/$ch_script" --uninstall-target only-bin \
+        >"$TMP/guard.out" 2>&1 && fail "$ch_script --uninstall-target with one arg must fail"
+    grep -q 'usage:.*--uninstall-target <bin> <pkg>' "$TMP/guard.out" \
+        || fail "$ch_script must print the --uninstall-target usage on a missing arg"
     ! grep -q 'unbound variable' "$TMP/guard.out" \
         || fail "$ch_script must not die on an unbound variable"
 

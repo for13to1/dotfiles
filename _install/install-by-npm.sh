@@ -137,7 +137,7 @@ npm_ensure() {
 # and npm_install_global carries the npm-version quirk (dropping
 # --allow-scripts on old npm). Flags are documented per entry in eco.conf;
 # an empty flag is a plain install.
-npm_install_one() {
+npm_install_target() {
     if [[ -z "$3" ]]; then
         npm_install_global "$2"
     else
@@ -148,14 +148,14 @@ npm_install_one() {
 # The upgrade path reuses the single npm installer with <pkg>@latest: same
 # prefix, same --allow-scripts quirk, one code path. eco never pins versions,
 # so @latest is unconditional here — a user-supplied pin is refused earlier.
-npm_update_one() {
-    npm_install_one "$1" "$2@latest" "$3"
+npm_update_target() {
+    npm_install_target "$1" "$2@latest" "$3"
 }
 
 # The npm-channel uninstaller: npm owns its global tree, so removal goes
 # through npm — nothing is rm'ed behind npm's back. A manually placed bin
 # survives: npm just reports nothing to remove (exit 0), it does not error.
-npm_uninstall_one() {
+npm_uninstall_target() {
     fnm_exec npm uninstall -g --prefix "$LOCAL_PREFIX" "$2"
 }
 
@@ -337,14 +337,14 @@ npm_list_rows() {
 # ── dispatch ────────────────────────────────────────────────────
 main() {
     channel_dispatch node \
-        npm_ensure npm_install_one npm_update_one npm_uninstall_one \
+        npm_ensure npm_install_target npm_update_target npm_uninstall_target \
         npm_list_rows npm_installed_by_bin npm_query_outdated npm_manifest_install \
         "$@"
 }
 
 # install every selected eco.conf row for this channel.
 npm_manifest_install() {
-    eco_manifest_install npm_install_one npm "$(channel_detect npm)"
+    eco_manifest_install npm_install_target npm "$(channel_detect npm)"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

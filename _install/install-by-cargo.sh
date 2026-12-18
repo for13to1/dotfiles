@@ -43,7 +43,7 @@ cargo_ensure() {
 }
 
 # The single cargo-channel installer. The flag slot is reserved for future use.
-cargo_install_one() {
+cargo_install_target() {
     local cargo_bin
     cargo_bin="$(find_cargo_bin)" || return 1
     if [[ -z "$3" ]]; then
@@ -54,7 +54,7 @@ cargo_install_one() {
 }
 
 # The single cargo-channel upgrader: --force reinstalls the latest version.
-cargo_update_one() {
+cargo_update_target() {
     local cargo_bin
     cargo_bin="$(find_cargo_bin)" || return 1
     if [[ -z "$3" ]]; then
@@ -65,7 +65,7 @@ cargo_update_one() {
 }
 
 # The single cargo-channel uninstaller, via cargo's native verb.
-cargo_uninstall_one() {
+cargo_uninstall_target() {
     local cargo_bin
     cargo_bin="$(find_cargo_bin)" || return 1
     "$cargo_bin" uninstall --root "$CARGO_ROOT" "$2"
@@ -187,14 +187,14 @@ cargo_list_rows() {
 # ── dispatch ────────────────────────────────────────────────────
 main() {
     channel_dispatch rust \
-        cargo_ensure cargo_install_one cargo_update_one cargo_uninstall_one \
+        cargo_ensure cargo_install_target cargo_update_target cargo_uninstall_target \
         cargo_list_rows cargo_list_installed cargo_query_outdated cargo_manifest_install \
         "$@"
 }
 
 # install every selected eco.conf row for this channel.
 cargo_manifest_install() {
-    eco_manifest_install cargo_install_one rust "$(channel_detect cargo)"
+    eco_manifest_install cargo_install_target rust "$(channel_detect cargo)"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

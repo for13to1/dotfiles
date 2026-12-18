@@ -32,7 +32,7 @@ uv_ensure() {
 # eco does not pin versions, so the package spec is passed through untouched;
 # uv resolves it. (A user-supplied `pkg@ver` is refused in eco.sh, because uv
 # would read it as a local path.)
-uv_install_one() {
+uv_install_target() {
     local uv_bin
     uv_bin="$(find_uv_bin)" || return 1
     "$uv_bin" tool install "$2"
@@ -42,14 +42,14 @@ uv_install_one() {
 # go through its native verb instead of reinstalling. The flag is reserved.
 # An already-pinned tool (installed by hand with `uv tool install pkg==x`) is
 # left alone by `uv tool upgrade`; that is uv's business, not eco's.
-uv_update_one() {
+uv_update_target() {
     local uv_bin
     uv_bin="$(find_uv_bin)" || return 1
     "$uv_bin" tool upgrade "$2"
 }
 
 # The single uv-channel uninstaller, again via uv's native verb.
-uv_uninstall_one() {
+uv_uninstall_target() {
     local uv_bin
     uv_bin="$(find_uv_bin)" || return 1
     "$uv_bin" tool uninstall "$2"
@@ -178,14 +178,14 @@ uv_list_rows() {
 # ── dispatch ────────────────────────────────────────────────────
 main() {
     channel_dispatch py \
-        uv_ensure uv_install_one uv_update_one uv_uninstall_one \
+        uv_ensure uv_install_target uv_update_target uv_uninstall_target \
         uv_list_rows uv_installed_by_bin uv_query_outdated uv_manifest_install \
         "$@"
 }
 
 # install every selected eco.conf row for this channel.
 uv_manifest_install() {
-    eco_manifest_install uv_install_one "uv tool" "$(channel_detect uv)"
+    eco_manifest_install uv_install_target "uv tool" "$(channel_detect uv)"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

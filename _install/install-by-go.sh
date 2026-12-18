@@ -77,7 +77,7 @@ go_ensure() {
 # The single go-channel installer. @latest is the channel default: eco does not
 # pin versions, so a user-supplied pin is refused before reaching here.
 # The flag slot is reserved.
-go_install_one() {
+go_install_target() {
     local go_bin
     go_bin="$(find_go_bin)" || return 1
     GOBIN="$ECO_BIN_DIR" "$go_bin" install "$2@latest"
@@ -85,8 +85,8 @@ go_install_one() {
 
 # go has no separate upgrade verb: reinstalling at @latest is the upgrade, and
 # it writes the same GOBIN binary. One implementation, two entry points.
-go_update_one() {
-    go_install_one "$@"
+go_update_target() {
+    go_install_target "$@"
 }
 
 # The go-channel uninstaller: `go install` only writes GOBIN binaries, so
@@ -95,7 +95,7 @@ go_update_one() {
 # ECO_BIN_DIR is shared with every other channel, so the file here might be
 # npm's, uv's, or a hand-placed script. Only delete a file that carries Go
 # module metadata, and name where a foreign install actually lives.
-go_uninstall_one() {
+go_uninstall_target() {
     local bin="$1" target="$ECO_BIN_DIR/$1" go_bin meta found
     if [[ ! -x "$target" ]]; then
         found="$(command -v "$bin" 2>/dev/null || true)"
@@ -265,14 +265,14 @@ go_list_rows() {
 # ── dispatch ────────────────────────────────────────────────────
 main() {
     channel_dispatch go \
-        go_ensure go_install_one go_update_one go_uninstall_one \
+        go_ensure go_install_target go_update_target go_uninstall_target \
         go_list_rows go_installed_by_bin go_query_outdated go_manifest_install \
         "$@"
 }
 
 # install every selected eco.conf row for this channel.
 go_manifest_install() {
-    eco_manifest_install go_install_one "go install" "$(channel_detect go)"
+    eco_manifest_install go_install_target "go install" "$(channel_detect go)"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
