@@ -78,7 +78,7 @@ ensure_fnm_node_env() {
 NPM_ALLOW_SCRIPTS_SUPPORT=""
 npm_supports_allow_scripts() {
     if [[ -z "$NPM_ALLOW_SCRIPTS_SUPPORT" ]]; then
-        if fnm_exec npm install --help 2>/dev/null | grep -q -- '--allow-scripts'; then
+        if grep -q -- '--allow-scripts' < <(fnm_exec npm install --help 2>/dev/null); then
             NPM_ALLOW_SCRIPTS_SUPPORT=yes
         else
             NPM_ALLOW_SCRIPTS_SUPPORT=no

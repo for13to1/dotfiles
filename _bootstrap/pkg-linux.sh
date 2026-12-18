@@ -62,7 +62,7 @@ main() {
 
         # Ensure en_US.UTF-8 locale exists to avoid stow/perl locale warnings.
         if command -v locale-gen &>/dev/null \
-           && ! locale -a 2>/dev/null | grep -qiE 'en_US\.utf-?8'; then
+           && ! grep -qiE 'en_US\.utf-?8' < <(locale -a 2>/dev/null); then
             info "Generating the en_US.UTF-8 locale..."
             sudo locale-gen en_US.UTF-8 \
                 || warn "Generation failed; you can run 'sudo locale-gen en_US.UTF-8' later"

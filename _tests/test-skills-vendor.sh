@@ -56,8 +56,8 @@ RUN() {
 
 # Test 1: list when nothing attached
 output="$(RUN list)"
-echo "$output" | grep -q "native-skill" || fail "expected native-skill in list output"
-echo "$output" | grep -q "none active" || fail "expected none active in list output"
+grep -q "native-skill" <<<"$output" || fail "expected native-skill in list output"
+grep -q "none active" <<<"$output" || fail "expected none active in list output"
 
 # Test 2: attach vendor matt
 RUN attach matt >/dev/null

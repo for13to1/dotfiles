@@ -64,7 +64,7 @@ PATH="$TMP/bin:$PATH" bash "$ROOT/_scripts/stow-sync.sh" \
 
 [[ -L "$TMP/home/.gitconfig" ]] || fail "expected .gitconfig to be a symlink"
 [[ "$(cat "$TMP/home/.gitconfig")" == "new" ]] || fail "symlink did not point to source file"
-find "$TMP/home" -maxdepth 1 -name '.gitconfig.bak.*' -print -quit | grep -q . \
+[[ -n "$(find "$TMP/home" -maxdepth 1 -name '.gitconfig.bak.*' -print -quit)" ]] \
     || fail "expected existing file to be backed up"
 [[ ! -e "$TMP/home/.venv" ]] || fail "ignored .venv should not be stowed"
 

@@ -19,7 +19,7 @@ trap 'rm -rf "$TMP"' EXIT
 # Prepare sandbox home
 mkdir -p "$TMP/home/.zsh.d"
 cp "$ROOT/zsh/.zshrc" "$TMP/home/.zshrc"
-cp -r "$ROOT/zsh/.zsh.d/"* "$TMP/home/.zsh.d/"
+cp -R "$ROOT/zsh/.zsh.d/"* "$TMP/home/.zsh.d/"
 if [[ -d "$HOME/.oh-my-zsh" ]]; then
     ln -s "$HOME/.oh-my-zsh" "$TMP/home/.oh-my-zsh"
 fi
