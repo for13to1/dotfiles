@@ -13,7 +13,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/../_scripts/cli-lifecycle.sh"
-# eco_conf_load/filter run inside channel_dispatch, after the help
+# eco_manifest_load/filter run inside channel_dispatch, after the help
 # guard: a broken manifest must not take `--help` away.
 
 # Go layout declared by this repo: GOBIN is the shared ~/.local/bin prefix
@@ -34,7 +34,7 @@ find_go_bin() {
 # user actually set (persisted in GOENV or exported) is reported when it
 # differs, while Go's built-in defaults are never reported. `go env -w` is
 # idempotent and a failed write only warns — installs target ECO_BIN_DIR anyway.
-ensure_go_layout() {
+go_ensure_layout() {
     local go_bin env_file pair key want cur
     go_bin="$(find_go_bin)" || return 1
     env_file="$("$go_bin" env GOENV 2>/dev/null || true)"
@@ -71,7 +71,7 @@ go_ensure() {
         return 1
     fi
     [[ -n "${ECO_READ_ONLY:-}" ]] && return 0
-    ensure_go_layout
+    go_ensure_layout
 }
 
 # The single go-channel installer. @latest is the channel default: eco does not
@@ -121,7 +121,7 @@ go_uninstall_target() {
 # path (from the `path` line — what `go install` was given); mod_path is the
 # owning module (from the first `mod` line — the main module). Non-Go
 # binaries have no metadata and are skipped silently.
-go_scan_prefix() {
+go_list_raw() {
     local go_bin f meta mod_path cur pkg_path
     go_bin="$(find_go_bin)" || return 1
     local -a bins=()
@@ -183,7 +183,7 @@ go_query_outdated() {
 
     # Read first, then loop: a failed scan inside `< <(...)` would leave the
     # loop empty and turn "cannot read the prefix" into "nothing outdated".
-    scan="$(go_scan_prefix)" || return 1
+    scan="$(go_list_raw)" || return 1
     while IFS= read -r line; do
         [[ -n "$line" ]] || continue
         read -r pkg_path mod_path cur _file <<<"$line"
@@ -216,11 +216,11 @@ go_query_outdated() {
 # and detection/removal key on, while pkg_path is what `go install` was given
 # (what update must reinstall from). They differ for cmd/ tools — staticcheck
 # lives at honnef.co/go/tools/cmd/staticcheck — so both are published.
-go_installed_by_bin() {
+go_snapshot() {
     local rows pkg_path mod_path cur file
     # Read first, then loop: piping into `while` would make the pipeline status
     # the loop's (always 0) and turn a failed scan into "nothing installed".
-    rows="$(go_scan_prefix)" || return 1
+    rows="$(go_list_raw)" || return 1
     while read -r pkg_path mod_path cur file; do
         [[ -n "$file" ]] || continue
         printf '%s %s %s\n' "$(basename "$file")" "$cur" "$pkg_path"
@@ -233,7 +233,7 @@ go_list_rows() {
     go_bin="$(find_go_bin)" || return 1
 
     # Same read-first rule as go_query_outdated, for the same reason.
-    scan="$(go_scan_prefix)" || return 1
+    scan="$(go_list_raw)" || return 1
     while IFS= read -r line; do
         [[ -n "$line" ]] || continue
         read -r pkg_path mod_path cur _file <<<"$line"
@@ -266,13 +266,13 @@ go_list_rows() {
 main() {
     channel_dispatch go \
         go_ensure go_install_target go_update_target go_uninstall_target \
-        go_list_rows go_installed_by_bin go_query_outdated go_manifest_install \
+        go_list_rows go_snapshot go_query_outdated go_install_manifest \
         "$@"
 }
 
 # install every selected eco.conf row for this channel.
-go_manifest_install() {
-    eco_manifest_install go_install_target "go install" "$(channel_detect go)"
+go_install_manifest() {
+    eco_install_manifest go_install_target go "$(channel_detect_mode go)"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

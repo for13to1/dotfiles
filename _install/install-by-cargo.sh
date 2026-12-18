@@ -9,7 +9,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/../_scripts/cli-lifecycle.sh"
-# eco_conf_load/filter run inside channel_dispatch, after the help
+# eco_manifest_load/filter run inside channel_dispatch, after the help
 # guard: a broken manifest must not take `--help` away.
 
 # cargo installs into a --root prefix; derive it from ECO_BIN_DIR so the two
@@ -86,7 +86,7 @@ CARGO_VERSION_RE='^v?[0-9]+([.][0-9]+)+([-+][0-9A-Za-z.-]+)?$'
 # Emits "crate version crate bins": the crate is its own package (what cargo
 # uninstall/upgrade takes), bins are the executables users type and the disk
 # witnesses. Callers that only want crate/version read two fields.
-cargo_list_installed() {
+cargo_snapshot() {
     local cargo_bin listed rc=0
     cargo_bin="$(find_cargo_bin)" || return 1
     listed="$("$cargo_bin" install --list --root "$CARGO_ROOT" 2>/dev/null)" || rc=$?
@@ -139,7 +139,7 @@ cargo_search_latest() {
 cargo_query_outdated() {
     local name cur latest line bad=0 listed
     local -a installed=()
-    if ! listed="$(cargo_list_installed)"; then
+    if ! listed="$(cargo_snapshot)"; then
         warn "cargo install --list failed; cannot read Rust CLI state" >&2
         return 1
     fi
@@ -169,7 +169,7 @@ cargo_query_outdated() {
 cargo_list_rows() {
     local name cur latest line listed
     local -a installed=()
-    if ! listed="$(cargo_list_installed)"; then
+    if ! listed="$(cargo_snapshot)"; then
         warn "cargo install --list failed; cannot list Rust CLIs" >&2
         return 1
     fi
@@ -188,13 +188,13 @@ cargo_list_rows() {
 main() {
     channel_dispatch rust \
         cargo_ensure cargo_install_target cargo_update_target cargo_uninstall_target \
-        cargo_list_rows cargo_list_installed cargo_query_outdated cargo_manifest_install \
+        cargo_list_rows cargo_snapshot cargo_query_outdated cargo_install_manifest \
         "$@"
 }
 
 # install every selected eco.conf row for this channel.
-cargo_manifest_install() {
-    eco_manifest_install cargo_install_target rust "$(channel_detect cargo)"
+cargo_install_manifest() {
+    eco_install_manifest cargo_install_target cargo "$(channel_detect_mode cargo)"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

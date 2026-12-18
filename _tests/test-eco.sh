@@ -14,8 +14,8 @@ trap 'rm -rf "$TMP"' EXIT
 # The real eco.conf must load and validate cleanly.
 # shellcheck disable=SC1091
 source "$ROOT/_scripts/cli-lifecycle.sh"
-eco_conf_load || fail "the real eco.conf must load and validate"
-(( ${#ECO_CONF_BINS[@]} >= 14 )) || fail "eco.conf must have at least 14 rows"
+eco_manifest_load || fail "the real eco.conf must load and validate"
+(( ${#ECO_MANIFEST_BINS[@]} >= 14 )) || fail "eco.conf must have at least 14 rows"
 
 # ECO_QUIET silences eco's own progress (info/ok) but never warnings/errors.
 QUIET_OUT="$(ECO_QUIET=1 bash -c 'source "$1"; info hello; ok done; warn careful' \
@@ -31,7 +31,7 @@ cat > "$BAD_CONF" <<'EOF'
 node y biome @biomejs/biome
 bad-channel y foo foo-pkg
 EOF
-if ECO_CONF="$BAD_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$BAD_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "an unknown channel must fail eco.conf validation"
 fi
 
@@ -41,7 +41,7 @@ cat > "$BAD_CONF" <<'EOF'
 node y biome @biomejs/biome
 node y biome other-pkg
 EOF
-if ECO_CONF="$BAD_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$BAD_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "a duplicate bin must fail eco.conf validation"
 fi
 
@@ -51,7 +51,7 @@ cat > "$BAD_CONF" <<'EOF'
 node y biome @biomejs/biome
 node y other @biomejs/biome
 EOF
-if ECO_CONF="$BAD_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$BAD_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "a duplicate pkg must fail eco.conf validation"
 fi
 
@@ -62,7 +62,7 @@ cat > "$OK_CONF" <<'EOF'
 node y ruffjs ruff
 py y ruff ruff
 EOF
-ECO_CONF="$OK_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null \
+ECO_MANIFEST="$OK_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null \
     || fail "the same pkg in two channels must be allowed"
 
 # A flag on a channel that does not pass one is refused, not dropped at install
@@ -72,21 +72,21 @@ BAD_CONF="$TMP/py-flag.conf"
 cat > "$BAD_CONF" <<'EOF'
 py y ruff ruff --python-version
 EOF
-if ECO_CONF="$BAD_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$BAD_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "a py flag must fail eco.conf validation"
 fi
 BAD_CONF="$TMP/go-flag.conf"
 cat > "$BAD_CONF" <<'EOF'
 go y gopls golang.org/x/tools/gopls --tags=extra
 EOF
-if ECO_CONF="$BAD_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$BAD_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "a go flag must fail eco.conf validation"
 fi
 OK_CONF="$TMP/rust-flag.conf"
 cat > "$OK_CONF" <<'EOF'
 rust y ripgrep ripgrep --locked
 EOF
-ECO_CONF="$OK_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null \
+ECO_MANIFEST="$OK_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null \
     || fail "a rust flag must be allowed"
 
 # A flag with a space must fail.
@@ -94,24 +94,24 @@ BAD_CONF="$TMP/space-flag.conf"
 cat > "$BAD_CONF" <<'EOF'
 node y wrangler wrangler "--allow-scripts=esbuild workerd"
 EOF
-if ECO_CONF="$BAD_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$BAD_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "a flag containing spaces must fail eco.conf validation"
 fi
 
-# eco_conf_filter_channel refuses a channel outside the fixed vocabulary. It
+# eco_manifest_filter_channel refuses a channel outside the fixed vocabulary. It
 # would otherwise narrow the arrays to nothing, which is indistinguishable from
 # a channel that legitimately has no rows (rust has none) — a typo would
 # silently disable a whole channel.
 if bash -c '
     source "$1"
-    eco_conf_load || exit 0
-    eco_conf_filter_channel nmp
+    eco_manifest_load || exit 0
+    eco_manifest_filter_channel nmp
 ' _ "$ROOT/_scripts/cli-lifecycle.sh" >/dev/null 2>&1; then
-    fail "an unknown channel name must be refused by eco_conf_filter_channel"
+    fail "an unknown channel name must be refused by eco_manifest_filter_channel"
 fi
 bash -c '
     source "$1"
-    eco_conf_load && eco_conf_filter_channel node
+    eco_manifest_load && eco_manifest_filter_channel node
 ' _ "$ROOT/_scripts/cli-lifecycle.sh" >/dev/null 2>&1 \
     || fail "a known channel name must filter cleanly"
 
@@ -121,15 +121,15 @@ bash -c '
 # away from not being there.
 DOT_CONF="$TMP/dot-bin.conf"
 printf 'go y . golang.org/x/tools/gopls\n' > "$DOT_CONF"
-if ECO_CONF="$DOT_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$DOT_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "a bin named '.' must fail eco.conf validation"
 fi
 printf 'go y .. golang.org/x/tools/gopls\n' > "$DOT_CONF"
-if ECO_CONF="$DOT_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$DOT_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "a bin named '..' must fail eco.conf validation"
 fi
 printf 'go y gopls golang.org/x/tools/gopls\n' > "$DOT_CONF"
-ECO_CONF="$DOT_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" >/dev/null 2>&1 \
+ECO_MANIFEST="$DOT_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" >/dev/null 2>&1 \
     || fail "a normal bin must still pass validation"
 
 # A bad default (not y/n) must fail.
@@ -137,7 +137,7 @@ BAD_CONF="$TMP/bad-default.conf"
 cat > "$BAD_CONF" <<'EOF'
 node x biome @biomejs/biome
 EOF
-if ECO_CONF="$BAD_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$BAD_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "a default other than y/n must fail eco.conf validation"
 fi
 
@@ -200,7 +200,7 @@ export FNM_PREFIX
 # The mock reads the manifest to map a package spec to the bin it ships —
 # real npm reads the package.json; the manifest is the closest stand-in and
 # must be visible before the first install runs.
-export ECO_CONF_PATH="$ROOT/_scripts/eco.conf"
+export ECO_MANIFEST_PATH="$ROOT/_scripts/eco.conf"
 
 cat > "$NPM_BIN/fnm" <<'EOF'
 #!/usr/bin/env bash
@@ -258,8 +258,8 @@ elif [[ "$*" == *'npm install -g'* ]]; then
         fi
         if [[ -z "$bins" ]]; then
             bin=""
-            if [[ -n "${ECO_CONF_PATH:-}" && -f "${ECO_CONF_PATH:-}" ]]; then
-                bin="$(awk -v p="$spec" '$1 == "node" && $4 == p { print $3; exit }' "$ECO_CONF_PATH")"
+            if [[ -n "${ECO_MANIFEST_PATH:-}" && -f "${ECO_MANIFEST_PATH:-}" ]]; then
+                bin="$(awk -v p="$spec" '$1 == "node" && $4 == p { print $3; exit }' "$ECO_MANIFEST_PATH")"
             fi
             [[ -n "$bin" ]] || { bin="${spec##*/}"; bin="${bin%%@*}"; }
             bins="$bin"
@@ -335,16 +335,16 @@ grep -q '@openai/codex' "$FNM_LOG" \
 [[ "$(grep -c 'npm install -g ' "$FNM_LOG" || true)" == 8 ]] \
     || fail "-y must install all eight n-rows, got $(grep -c 'npm install -g ' "$FNM_LOG" || true)"
 
-# Seat all conf bins so later manifest installs do not trigger. eco_conf_load
+# Seat all conf bins so later manifest installs do not trigger. eco_manifest_load
 # is called here because channel_dispatch loads the manifest; the loop below
 # asserts the arrays are non-empty so an empty conf cannot pass silently.
 # shellcheck disable=SC1091
 source "$ROOT/_install/install-by-npm.sh"
-eco_conf_load || fail "the npm channel must load the real eco.conf"
-eco_conf_filter_channel node
-(( ${#ECO_CONF_BINS[@]} > 0 )) \
+eco_manifest_load || fail "the npm channel must load the real eco.conf"
+eco_manifest_filter_channel node
+(( ${#ECO_MANIFEST_BINS[@]} > 0 )) \
     || fail "the npm channel's conf rows must be loaded before seating them"
-for bin in "${ECO_CONF_BINS[@]}"; do
+for bin in "${ECO_MANIFEST_BINS[@]}"; do
     touch "$NPM_HOME/.local/bin/$bin" 2>/dev/null || true
     chmod +x "$NPM_HOME/.local/bin/$bin" 2>/dev/null || true
 done
@@ -1074,7 +1074,7 @@ HOME="$CARGO_OFFPATH_HOME" PATH="$CARGO_OFFPATH_BIN" \
 HOME="$CARGO_HOME" DOTFILES_NON_INTERACTIVE=1 PATH="$MOCK_CARGO:/usr/bin:/bin" \
     bash "$ROOT/_install/install-by-cargo.sh" --install-manifest >"$TMP/cargo-manifest.out" 2>&1 \
     || fail "cargo manifest install must not fail"
-grep -q 'no missing rust CLIs selected' "$TMP/cargo-manifest.out" \
+grep -q 'no missing cargo CLIs selected' "$TMP/cargo-manifest.out" \
     || fail "an empty rust manifest must report nothing to install"
 [[ ! -s "$CARGO_LOG" ]] \
     || fail "an empty rust manifest must not run any cargo command"
@@ -1609,7 +1609,7 @@ grep -q 'was not installed' "$ECO_OUT" \
 NOBIN_CONF="$TMP/nobin.conf"
 printf 'node y ruff ruff\n' > "$NOBIN_CONF"
 rc=0
-HOME="$NOBIN_HOME" DOTFILES_NON_INTERACTIVE=1 ECO_CONF="$NOBIN_CONF" \
+HOME="$NOBIN_HOME" DOTFILES_NON_INTERACTIVE=1 ECO_MANIFEST="$NOBIN_CONF" \
     MOCK_LS_FILE="$NOBIN_LS" MOCK_NOBIN_PKG=ruff \
     PATH="$NPM_BIN:/usr/bin:/bin" \
     bash "$ECO" node install >"$ECO_OUT" 2>&1 || rc=$?
@@ -2033,7 +2033,7 @@ BAD_CONF_TMP="$TMP/broken-help.conf"
 printf 'bogus y broken pkg\n' >"$BAD_CONF_TMP"
 for ch_script in install-by-npm.sh install-by-uv.sh install-by-go.sh install-by-cargo.sh; do
     rc=0
-    ECO_CONF="$BAD_CONF_TMP" \
+    ECO_MANIFEST="$BAD_CONF_TMP" \
         HOME="$TMP/guard-home" PATH="$NPM_BIN:$MOCK_UV:$MOCK_GO:$MOCK_CARGO:/usr/bin:/bin" \
         bash "$ROOT/_install/$ch_script" --help >"$TMP/help.out" 2>&1 || rc=$?
     [[ "$rc" == 0 ]] || fail "$ch_script --help must survive a broken manifest, got $rc"
@@ -2043,7 +2043,7 @@ for ch_script in install-by-npm.sh install-by-uv.sh install-by-go.sh install-by-
         || fail "$ch_script --help must not report the manifest error"
 
     rc=0
-    ECO_CONF="$BAD_CONF_TMP" \
+    ECO_MANIFEST="$BAD_CONF_TMP" \
         HOME="$TMP/guard-home" PATH="$NPM_BIN:$MOCK_UV:$MOCK_GO:$MOCK_CARGO:/usr/bin:/bin" \
         bash "$ROOT/_install/$ch_script" --list >/dev/null 2>&1 || rc=$?
     [[ "$rc" == 1 ]] || fail "$ch_script --list must fail on a broken manifest, got $rc"
@@ -2143,10 +2143,10 @@ BAD_MANIFEST="$TMP/help-bad.conf"
 printf 'bogus x y\n' > "$BAD_MANIFEST"
 for args in '--help' 'node --help'; do
     # shellcheck disable=SC2086  # word splitting is the point
-    ECO_CONF="$BAD_MANIFEST" bash "$ECO" $args >/dev/null 2>&1 \
+    ECO_MANIFEST="$BAD_MANIFEST" bash "$ECO" $args >/dev/null 2>&1 \
         || fail "eco $args must work even when eco.conf is broken"
 done
-if ECO_CONF="$BAD_MANIFEST" bash "$ECO" node list >/dev/null 2>&1; then
+if ECO_MANIFEST="$BAD_MANIFEST" bash "$ECO" node list >/dev/null 2>&1; then
     fail "a broken eco.conf must still fail a real command"
 fi
 
@@ -2186,7 +2186,7 @@ grep -q 'listing uv CLIs failed' "$TMP/eco-list-fail.out" \
 # ── bin names cannot escape the prefix ──────────────
 SLASH_CONF="$TMP/slash-bin.conf"
 printf 'node y ../../evil example.com/evil\n' > "$SLASH_CONF"
-if ECO_CONF="$SLASH_CONF" bash -c 'source "$1"; eco_conf_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
+if ECO_MANIFEST="$SLASH_CONF" bash -c 'source "$1"; eco_manifest_load' _ "$ROOT/_scripts/cli-lifecycle.sh" 2>/dev/null; then
     fail "a bin containing a path separator must fail validation"
 fi
 
@@ -2257,7 +2257,7 @@ grep -qE 'wrangler[[:space:]]+3\.0\.0[[:space:]]+\?' "$TMP/npm-err-list.out" \
     || fail "a failed npm latest query must degrade to '?', not repeat the current version"
 
 # ── a failed snapshot is reported, not swallowed ─────
-# channel_installed returns rows on stdout, which every caller captures into a
+# channel_snapshot returns rows on stdout, which every caller captures into a
 # variable. Its failure warning therefore has to go to stderr, or the user sees
 # a bare non-zero exit with no reason.
 BROKEN_LS_BIN="$TMP/broken-ls-bin"
@@ -2303,7 +2303,7 @@ if [[ "$*" == *'npm uninstall -g'* ]]; then
     # A real uninstall removes the bin; prune demands the filesystem witness,
     # so the fixture must mirror that or the target is refused before the
     # post-action read this mock exists to break.
-    bin="$(awk -v p="${*: -1}" '$1 == "node" && $4 == p { print $3; exit }' "${ECO_CONF_PATH:-/nonexistent}")"
+    bin="$(awk -v p="${*: -1}" '$1 == "node" && $4 == p { print $3; exit }' "${ECO_MANIFEST_PATH:-/nonexistent}")"
     [[ -n "$bin" ]] || { bin="${*: -1}"; bin="${bin##*/}"; }
     rm -f "$AFTER_HOME/.local/bin/$bin"
 fi

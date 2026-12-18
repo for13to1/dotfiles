@@ -23,7 +23,7 @@ done
 SCRIPT_DIR="$(cd -P -- "$(dirname -- "$SCRIPT_PATH")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/../_scripts/cli-lifecycle.sh"
-# eco_conf_load runs in main() after argument parsing: `eco --help` must work
+# eco_manifest_load runs in main() after argument parsing: `eco --help` must work
 # even when the manifest is broken (that is exactly when you need the usage).
 
 # ── channel routing ─────────────────────────────────────────────
@@ -68,40 +68,40 @@ usage() {
 }
 
 # ── argument resolution ─────────────────────────────────────────
-# conf_row_for <channel> <key> — find the conf row whose bin or pkg matches
-# <key> within <channel>. Sets CONF_BIN / CONF_PKG / CONF_FLAG on success;
+# manifest_row_for <channel> <key> — find the manifest row whose bin or pkg matches
+# <key> within <channel>. Sets MANIFEST_BIN / MANIFEST_PKG / MANIFEST_FLAG on success;
 # returns 1 when no row matches (caller falls back to raw-pkg handling).
-conf_row_for() {
+manifest_row_for() {
     local ch="$1" key="$2" i
-    CONF_BIN="" CONF_PKG="" CONF_FLAG=""
-    for i in "${!ECO_CONF_BINS[@]}"; do
-        [[ "${ECO_CONF_CHANNELS[i]}" == "$ch" ]] || continue
-        if [[ "${ECO_CONF_BINS[i]}" == "$key" || "${ECO_CONF_PKGS[i]}" == "$key" ]]; then
-            CONF_BIN="${ECO_CONF_BINS[i]}"
-            CONF_PKG="${ECO_CONF_PKGS[i]}"
-            CONF_FLAG="${ECO_CONF_FLAGS[i]}"
+    MANIFEST_BIN="" MANIFEST_PKG="" MANIFEST_FLAG=""
+    for i in "${!ECO_MANIFEST_BINS[@]}"; do
+        [[ "${ECO_MANIFEST_CHANNELS[i]}" == "$ch" ]] || continue
+        if [[ "${ECO_MANIFEST_BINS[i]}" == "$key" || "${ECO_MANIFEST_PKGS[i]}" == "$key" ]]; then
+            MANIFEST_BIN="${ECO_MANIFEST_BINS[i]}"
+            MANIFEST_PKG="${ECO_MANIFEST_PKGS[i]}"
+            MANIFEST_FLAG="${ECO_MANIFEST_FLAGS[i]}"
             return 0
         fi
     done
     return 1
 }
 
-# conf_channel_row_count <channel> — how many manifest rows a channel owns.
+# manifest_row_count <channel> — how many manifest rows a channel owns.
 # The install path uses it to skip a channel the manifest does not cover, so it
 # never warns about a runtime nobody asked for. update and uninstall do not:
 # they act on what is installed, not on the manifest.
-conf_channel_row_count() {
+manifest_row_count() {
     local ch="$1" i n=0
-    for i in "${!ECO_CONF_BINS[@]}"; do
-        [[ "${ECO_CONF_CHANNELS[i]}" == "$ch" ]] && n=$((n + 1))
+    for i in "${!ECO_MANIFEST_BINS[@]}"; do
+        [[ "${ECO_MANIFEST_CHANNELS[i]}" == "$ch" ]] && n=$((n + 1))
     done
     printf '%s\n' "$n"
 }
 
 # resolve_args <channel> [arg…]
 # Fills TARGET_BINS / TARGET_PKGS / TARGET_FLAGS.
-# An arg matching a conf bin (or pkg) yields that row's pkg+flag; otherwise the
-# arg is a raw pkg (flag empty).
+# An arg matching a manifest bin (or pkg) yields that row's pkg+flag; otherwise
+# the arg is a raw pkg (flag empty).
 #
 # go is the one channel where an unregistered arg has two identities: `go
 # install` takes a package path and names the binary after its last segment.
@@ -124,10 +124,10 @@ resolve_args() {
             info "use 'eco <ch> list' to see the installed versions."
             return 2
         fi
-        if conf_row_for "$ch" "$arg"; then
-            TARGET_BINS+=("$CONF_BIN")
-            TARGET_PKGS+=("$CONF_PKG")
-            TARGET_FLAGS+=("$CONF_FLAG")
+        if manifest_row_for "$ch" "$arg"; then
+            TARGET_BINS+=("$MANIFEST_BIN")
+            TARGET_PKGS+=("$MANIFEST_PKG")
+            TARGET_FLAGS+=("$MANIFEST_FLAG")
         elif [[ "$ch" == "go" ]]; then
             TARGET_BINS+=("${arg##*/}")
             TARGET_PKGS+=("$arg")
@@ -148,7 +148,7 @@ resolve_args() {
 prune_installed_targets() {
     local ch="$1" internal detect i path snapshot="" snapshot_ok=0
     internal="$(channel_name "$ch")"
-    detect="$(channel_detect "$internal")"
+    detect="$(channel_detect_mode "$internal")"
     local -a kb=() kp=() kf=()
     for i in "${!TARGET_BINS[@]}"; do
         path="$ECO_BIN_DIR/${TARGET_BINS[i]}"
@@ -168,7 +168,7 @@ prune_installed_targets() {
             snapshot_ok=1
             # Advisory: install prepares the runtime itself, so a read that
             # cannot run yet must not tell the user to fix it first.
-            if ! snapshot="$(channel_installed "$ch" 2>/dev/null)"; then
+            if ! snapshot="$(channel_snapshot "$ch" 2>/dev/null)"; then
                 snapshot=""
                 # A plan must not look certain about a state it could not read.
                 if [[ -n "${ECO_DRY_RUN:-}" ]]; then
@@ -177,7 +177,7 @@ prune_installed_targets() {
             fi
         fi
         if [[ -n "$snapshot" ]] \
-           && installed_target_present "$snapshot" "${TARGET_BINS[i]}" "${TARGET_PKGS[i]}"; then
+           && snapshot_present "$snapshot" "${TARGET_BINS[i]}" "${TARGET_PKGS[i]}"; then
             info "${TARGET_BINS[i]} already installed; skipping"
             continue
         fi
@@ -205,8 +205,8 @@ prune_installed_targets() {
 }
 
 # ── installed snapshot ─────────────────────────────────────────
-# channel_installed <channel> — local-only rows, no network. Every channel emits
-# the shared shape "key version package [aliases…]" (see installed_row_for).
+# channel_snapshot <channel> — local-only rows, no network. Every channel emits
+# the shared shape "key version package [aliases…]" (see snapshot_identity_for).
 # The single source of truth for what is on the machine: update reads it before
 # and after to report a real transition, uninstall uses it to decide whether a
 # target exists at all. Package manager exit codes cannot answer that — npm
@@ -214,7 +214,7 @@ prune_installed_targets() {
 #
 # stdout is the data channel here, so the failure warning goes to stderr: every
 # caller captures this into a variable and would otherwise swallow it.
-channel_installed() {
+channel_snapshot() {
     local ch="$1" script internal
     script="$(channel_script "$ch")"
     internal="$(channel_name "$ch")"
@@ -227,10 +227,10 @@ channel_installed() {
     printf '%s\n' "$out"
 }
 
-# installed_version_of <snapshot> <key> — one row's version. Rows are
+# snapshot_version_of <snapshot> <key> — one row's version. Rows are
 # "key version [package] [aliases…]"; the trailing columns are read and
 # dropped so a two-field read cannot glue a package path onto the version.
-installed_version_of() {
+snapshot_version_of() {
     local snapshot="$1" want="$2" bin ver _rest
     while read -r bin ver _rest; do
         [[ -n "$bin" ]] || continue
@@ -242,12 +242,12 @@ installed_version_of() {
     return 1
 }
 
-# snapshot_row <snapshot> <want…> — the first row matching any want by key,
+# snapshot_match <snapshot> <want…> — the first row matching any want by key,
 # package or shipped executable, printed as key<TAB>pkg<TAB>aliases. Rows are
 # "key version pkg [aliases…]"; the two identities differ per channel
 # (cargo: ripgrep/rg, npm: typescript/tsc, uv: python-lsp-server/pylsp,
 # go: staticcheck/honnef.co/…/staticcheck), so every lookup shares this rule.
-snapshot_row() {
+snapshot_match() {
     local snapshot="$1" want key ver pkg aliases
     shift
     while read -r key ver pkg aliases; do
@@ -264,10 +264,10 @@ snapshot_row() {
     return 1
 }
 
-# row_has_executable <key> <aliases> — is any executable the row names present
+# snapshot_has_executable <key> <aliases> — is any executable the row names present
 # under ECO_BIN_DIR? A key need not be a file (cargo keys on the crate), and a
 # multi-bin package stays alive through any one of its executables.
-row_has_executable() {
+snapshot_has_executable() {
     local key="$1" b
     local -a names=()
     # read -a, not an unquoted expansion: a bin name is data, not a glob.
@@ -278,43 +278,33 @@ row_has_executable() {
     return 1
 }
 
-# installed_row_for <snapshot> <want> — "key pkg" of the matching row. A row
+# snapshot_identity_for <snapshot> <want> — "key pkg" of the matching row. A row
 # without a package column cannot be translated, so it fails and the caller
 # keeps the identity it already has.
-installed_row_for() {
+snapshot_identity_for() {
     local row key pkg aliases
-    row="$(snapshot_row "$1" "$2")" || return 1
+    row="$(snapshot_match "$1" "$2")" || return 1
     IFS=$'\t' read -r key pkg aliases <<<"$row"
     [[ -n "$pkg" ]] || return 1
     printf '%s %s\n' "$key" "$pkg"
 }
 
-# row_on_disk <snapshot> <want> — is the matching row present on disk?
-row_on_disk() {
+# snapshot_present <snapshot> <want…> — is a matching row's executable on disk?
+snapshot_present() {
     local row key pkg aliases
-    row="$(snapshot_row "$1" "$2")" || return 1
+    row="$(snapshot_match "$@")" || return 1
     IFS=$'\t' read -r key pkg aliases <<<"$row"
-    row_has_executable "$key" "$aliases"
+    snapshot_has_executable "$key" "$aliases"
 }
 
-# installed_target_present <snapshot> <bin> <pkg> — did the package we acted on
-# land an executable? Both identities of the request are accepted, since the
-# snapshot knows how the package manager names the row.
-installed_target_present() {
-    local row key pkg aliases
-    row="$(snapshot_row "$1" "$2" "$3")" || return 1
-    IFS=$'\t' read -r key pkg aliases <<<"$row"
-    row_has_executable "$key" "$aliases"
-}
-
-# resolved_pkg_flag <channel> <key> <pkg> — "pkg flag" to act on for a
+# manifest_pkg_flag <channel> <key> <pkg> — "pkg flag" to act on for a
 # translated row. The manifest wins for a package it knows, so updating through
 # an alias keeps its flag (cf-wrangler → wrangler --allow-scripts). Values
 # contain no spaces (validated), so the pair travels as one line.
-resolved_pkg_flag() {
+manifest_pkg_flag() {
     local ch="$1" key="$2" pkg="$3"
-    if conf_row_for "$ch" "$key" || conf_row_for "$ch" "$pkg"; then
-        printf '%s %s\n' "$CONF_PKG" "$CONF_FLAG"
+    if manifest_row_for "$ch" "$key" || manifest_row_for "$ch" "$pkg"; then
+        printf '%s %s\n' "$MANIFEST_PKG" "$MANIFEST_FLAG"
     else
         printf '%s\n' "$pkg"
     fi
@@ -374,9 +364,9 @@ prune_absent_targets() {
     local -a kb=() kp=() kf=()
     for i in "${!TARGET_BINS[@]}"; do
         bin="${TARGET_BINS[i]}"
-        if installed_version_of "$snapshot" "$bin" >/dev/null; then
+        if snapshot_version_of "$snapshot" "$bin" >/dev/null; then
             # Any executable the row ships is a witness; a ghost is skipped.
-            if ! row_on_disk "$snapshot" "$bin"; then
+            if ! snapshot_present "$snapshot" "$bin"; then
                 warn_ghost "$verb" "$bin" "$internal"
                 continue
             fi
@@ -385,7 +375,7 @@ prune_absent_targets() {
             # overwrites another tool and uninstall deletes it.
             if [[ "$ch" == "go" && "${TARGET_PKGS[i]}" != "$bin" ]]; then
                 snap_pkg=""
-                if row="$(installed_row_for "$snapshot" "$bin")"; then
+                if row="$(snapshot_identity_for "$snapshot" "$bin")"; then
                     read -r _rbin snap_pkg <<<"$row"
                 fi
                 if [[ -n "$snap_pkg" && "$snap_pkg" != "${TARGET_PKGS[i]}" ]]; then
@@ -397,9 +387,9 @@ prune_absent_targets() {
             # snapshot's package when nothing else identifies the target; a
             # manifest row already has an authoritative pkg and flag.
             if [[ "${TARGET_PKGS[i]}" == "$bin" && -z "${TARGET_FLAGS[i]}" ]] \
-               && row="$(installed_row_for "$snapshot" "$bin")"; then
+               && row="$(snapshot_identity_for "$snapshot" "$bin")"; then
                 read -r rbin rpkg <<<"$row"
-                read -r rpkg rflag <<<"$(resolved_pkg_flag "$ch" "$rbin" "$rpkg")"
+                read -r rpkg rflag <<<"$(manifest_pkg_flag "$ch" "$rbin" "$rpkg")"
                 kb+=("$rbin")
                 kp+=("$rpkg")
                 kf+=("$rflag")
@@ -411,14 +401,14 @@ prune_absent_targets() {
         # Not a key the snapshot knows, but it may name a row from the other
         # side (the user types rg, the row is keyed ripgrep). Translate; only
         # an unclaimed name is "not installed".
-        elif row="$(installed_row_for "$snapshot" "$bin")"; then
+        elif row="$(snapshot_identity_for "$snapshot" "$bin")"; then
             read -r rbin rpkg <<<"$row"
             # A translated name obeys the same witness as a key.
-            if ! row_on_disk "$snapshot" "$rbin"; then
+            if ! snapshot_present "$snapshot" "$rbin"; then
                 warn_ghost "$verb" "$bin" "$internal"
                 continue
             fi
-            read -r rpkg rflag <<<"$(resolved_pkg_flag "$ch" "$rbin" "$rpkg")"
+            read -r rpkg rflag <<<"$(manifest_pkg_flag "$ch" "$rbin" "$rpkg")"
             kb+=("$rbin")
             kp+=("$rpkg")
             kf+=("$rflag")
@@ -448,7 +438,7 @@ show_current_versions() {
     local -a pairs=()
     for i in "${!TARGET_BINS[@]}"; do
         bin="${TARGET_BINS[i]}"
-        ver="$(installed_version_of "$snapshot" "$bin" || true)"
+        ver="$(snapshot_version_of "$snapshot" "$bin" || true)"
         [[ -n "$ver" ]] || ver="-"
         pairs+=("$bin $ver")
         (( ${#bin} > w )) && w=${#bin}
@@ -496,13 +486,13 @@ batch_confirm_and_run() {
     # installed snapshot: it decides whether a target exists (the package
     # managers disagree about a missing one — npm exits 0 and does nothing, uv
     # exits 2, cargo exits 101) and, for update, what version is about to move.
-    # A caller that already read it (do_update_all) passes it in SNAPSHOT_BEFORE.
+    # A caller that already read it (cmd_update_all) passes it in SNAPSHOT_BEFORE.
     local before=""
     if [[ "$verb" == "update" || "$verb" == "uninstall" ]]; then
         before="${SNAPSHOT_BEFORE:-}"
         # A failed read is an error, not an empty machine: pruning against it
         # would silently turn every target into "not installed".
-        [[ -n "$before" ]] || before="$(channel_installed "$ch")" || return 1
+        [[ -n "$before" ]] || before="$(channel_snapshot "$ch")" || return 1
         prune_absent_targets "$verb" "$ch" "$before"
         # Translation can collapse two inputs onto one package, so dedupe
         # again after it.
@@ -582,12 +572,12 @@ batch_confirm_and_run() {
             ok "$bin $done_w"
             continue
         fi
-        if ! after="$(channel_installed "$ch")"; then
+        if ! after="$(channel_snapshot "$ch")"; then
             warn "$bin: install could not be verified; check it manually"
             state_unknown=1
             continue
         fi
-        if ! installed_target_present "$after" "$bin" "${auth_pkgs[i]}"; then
+        if ! snapshot_present "$after" "$bin" "${auth_pkgs[i]}"; then
             error_msg "$bin was not $done_w: no executable at $ECO_BIN_DIR/$bin"
             info "the package may not ship a '$bin' command; check the package name"
             rc=1
@@ -599,7 +589,7 @@ batch_confirm_and_run() {
     if (( ${#done_bins[@]} > 0 )); then
         # An unreadable snapshot leaves every queued outcome unknowable, which
         # is a failure, not a success.
-        if ! after="$(channel_installed "$ch")"; then
+        if ! after="$(channel_snapshot "$ch")"; then
             # Name the targets: one unreadable read leaves every one of them
             # unknown, and "verify manually" is useless without the list.
             warn "cannot read the installed $internal CLIs after ${verb} (${done_bins[*]}); verify the results manually"
@@ -610,7 +600,7 @@ batch_confirm_and_run() {
                 if [[ "$verb" == "uninstall" ]]; then
                     # Trust the snapshot, not the exit code (npm reports
                     # success for a package that was never there).
-                    if installed_version_of "$after" "$bin" >/dev/null; then
+                    if snapshot_version_of "$after" "$bin" >/dev/null; then
                         error_msg "$bin was not removed (still installed)"
                         rc=1
                     else
@@ -620,8 +610,8 @@ batch_confirm_and_run() {
                 fi
                 # Update: report the transition actually observed, never a
                 # version predicted before the action.
-                cur_ver="$(installed_version_of "$before" "$bin" || true)"
-                new_ver="$(installed_version_of "$after" "$bin" || true)"
+                cur_ver="$(snapshot_version_of "$before" "$bin" || true)"
+                new_ver="$(snapshot_version_of "$after" "$bin" || true)"
                 if [[ -n "$new_ver" && "$new_ver" == "$cur_ver" ]]; then
                     ok "$bin is already up to date ($new_ver)"
                 elif [[ -n "$cur_ver" && -n "$new_ver" ]]; then
@@ -643,7 +633,7 @@ batch_confirm_and_run() {
 # The channel's stdout is the data channel, so its warnings stay on stderr and
 # reach the user. An empty result means "nothing installed" only when the
 # channel succeeded; a failed listing propagates as an error.
-do_list() {
+cmd_list() {
     local ch="$1" script internal
     script="$(channel_script "$ch")"
     internal="$(channel_name "$ch")"
@@ -663,8 +653,8 @@ do_list() {
     while IFS= read -r line; do
         [[ -n "$line" ]] || continue
         read -r pkg cur latest <<<"$line"
-        if conf_row_for "$ch" "$pkg"; then
-            display="$CONF_BIN"
+        if manifest_row_for "$ch" "$pkg"; then
+            display="$MANIFEST_BIN"
         else
             display="$pkg"
         fi
@@ -690,7 +680,7 @@ do_list() {
 }
 
 # install (no pkgs): manifest mode — per-item confirm inside the channel.
-do_install_manifest() {
+cmd_install_manifest() {
     local ch="$1" script internal
     script="$(channel_script "$ch")"
     internal="$(channel_name "$ch")"
@@ -701,10 +691,10 @@ do_install_manifest() {
 # No "which version is latest?" pre-query: eco updates what is there and
 # reports the transition it observed. One local read instead of a network round
 # trip, and it cannot claim an update that did not happen.
-do_update_all() {
+cmd_update_all() {
     local ch="$1" internal snapshot
     internal="$(channel_name "$ch")"
-    snapshot="$(channel_installed "$ch")" || return 1
+    snapshot="$(channel_snapshot "$ch")" || return 1
 
     TARGET_BINS=()
     TARGET_PKGS=()
@@ -716,10 +706,10 @@ do_update_all() {
     # the snapshot's.
     while read -r bin ver pkg aliases; do
         [[ -n "$bin" ]] || continue
-        if conf_row_for "$ch" "$bin"; then
+        if manifest_row_for "$ch" "$bin"; then
             TARGET_BINS+=("$bin")
-            TARGET_PKGS+=("$CONF_PKG")
-            TARGET_FLAGS+=("$CONF_FLAG")
+            TARGET_PKGS+=("$MANIFEST_PKG")
+            TARGET_FLAGS+=("$MANIFEST_FLAG")
         else
             TARGET_BINS+=("$bin")
             TARGET_PKGS+=("${pkg:-$bin}")
@@ -826,7 +816,7 @@ main() {
 
     # The manifest is only needed to resolve bin names and for manifest mode,
     # so a broken eco.conf fails loudly exactly where it matters.
-    eco_conf_load || return 1
+    eco_manifest_load || return 1
 
     local internal
     internal="$(channel_name "$ch")"
@@ -835,7 +825,7 @@ main() {
     case "$verb" in
         list)
             (( $# == 0 )) || { warn "list takes no arguments"; return 2; }
-            do_list "$ch" || rc=$?
+            cmd_list "$ch" || rc=$?
             ;;
         install)
             if (( $# == 0 )); then
@@ -845,11 +835,11 @@ main() {
                     info "DOTFILES_SKIP_ECOSYSTEM_TOOLS is set; skipping $internal tool install"
                     return 0
                 fi
-                if (( $(conf_channel_row_count "$ch") == 0 )); then
+                if (( $(manifest_row_count "$ch") == 0 )); then
                     info "no $internal CLIs are declared for this channel; nothing to install"
                     return 0
                 fi
-                do_install_manifest "$ch" || rc=$?
+                cmd_install_manifest "$ch" || rc=$?
             else
                 resolve_args "$ch" "$@" || return 2
                 dedupe_targets
@@ -863,7 +853,7 @@ main() {
             ;;
         update)
             if (( $# == 0 )); then
-                do_update_all "$ch" || rc=$?
+                cmd_update_all "$ch" || rc=$?
             else
                 resolve_args "$ch" "$@" || return 2
                 dedupe_targets

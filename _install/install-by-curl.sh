@@ -25,7 +25,7 @@ OFFICIAL_CMD_LEN=()
 # Row format: <default> <bin> <url> <detect> <interpreter> [args...]
 # The text after the fourth field is the argv: read -a word-splits it with the
 # default IFS, so runs of whitespace collapse and no quoting is interpreted.
-official_installers_load() {
+official_manifest_load() {
     [[ -f "$OFFICIAL_INSTALLERS_CONF" ]] \
         || { warn "official_installers.conf not found: $OFFICIAL_INSTALLERS_CONF"; return 1; }
     OFFICIAL_DEFAULTS=()
@@ -63,7 +63,7 @@ official_installers_load() {
             OFFICIAL_CMDS+=("$interp")
         fi
     done < "$OFFICIAL_INSTALLERS_CONF"
-    official_installers_validate
+    official_manifest_validate
 }
 
 # official_detect_validate <bin> <detect> — path | home:<relative-path> | xdg-data:<relative-path>
@@ -96,7 +96,7 @@ official_detect_validate() {
     return 0
 }
 
-official_installers_validate() {
+official_manifest_validate() {
     ((${#OFFICIAL_BINS[@]})) || { warn "official_installers.conf is empty"; return 1; }
     local n=${#OFFICIAL_BINS[@]}
     (( ${#OFFICIAL_DEFAULTS[@]} == n && ${#OFFICIAL_URLS[@]} == n \
@@ -158,7 +158,7 @@ official_installed() {
 }
 
 # The interpreter of each y row must exist before any download starts.
-official_installers_preflight() {
+official_manifest_preflight() {
     local bin_dir i bin extra interp
     bin_dir="$(official_bin_dir)"
     for i in "${!OFFICIAL_BINS[@]}"; do
@@ -176,7 +176,7 @@ official_installers_preflight() {
 # Download to a file, then run the interpreter, so a partial transfer cannot
 # execute a truncated installer. A subshell owns the temp file and removes it on
 # any exit, including signals; callers' own traps are untouched.
-install_script() {
+official_install_script() {
     local bin="$1" url="$2"
     shift 2
     (
@@ -205,13 +205,13 @@ install_script() {
     )
 }
 
-# run_official_installers [assume_yes]
+# official_install_manifest [assume_yes]
 # y rows install unasked; n rows ask [y/N] (non-interactive skips). assume_yes
 # answers the questions, it does not change the y/n defaults.
-run_official_installers() {
+official_install_manifest() {
     local assume_yes="${1:-0}"
-    official_installers_load || return 1
-    official_installers_preflight || return 1
+    official_manifest_load || return 1
+    official_manifest_preflight || return 1
 
     local bin_dir i rc=0 bin url detect def extra path reply start len j
     bin_dir="$(official_bin_dir)"
@@ -255,7 +255,7 @@ run_official_installers() {
             continue
         fi
 
-        install_script "$bin" "$url" "${cmd[@]}" || rc=1
+        official_install_script "$bin" "$url" "${cmd[@]}" || rc=1
     done
     return "$rc"
 }
@@ -272,7 +272,7 @@ main() {
         -h|--help) usage; return 0 ;;
         *) warn "unknown argument: $1"; usage >&2; return 2 ;;
     esac
-    run_official_installers "$assume_yes"
+    official_install_manifest "$assume_yes"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

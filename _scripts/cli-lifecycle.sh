@@ -41,7 +41,7 @@ pkg_has_selector() {
 # ── Install detection ───────────────────────────────────────────
 # npm keys only on the canonical prefix (avoids old fnm per-Node globals
 # being mistaken for a current install); uv/go/cargo also accept PATH installs.
-channel_detect() {
+channel_detect_mode() {
     case "$1" in
         npm) printf 'canonical' ;;
         uv|go|cargo) printf 'path' ;;
@@ -56,27 +56,27 @@ channel_detect() {
 #   pkg : install target (npm package / pip package / go module path / crate)
 #   flag: channel-specific flag passed before pkg ("" if none), no spaces
 #
-# ECO_CONF points at the manifest file; the default is eco.conf next to this
-# script. Tests override ECO_CONF to point at a fixture.
-ECO_CONF="${ECO_CONF:-$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/eco.conf}"
+# ECO_MANIFEST points at the manifest file; the default is eco.conf next to this
+# script. Tests override ECO_MANIFEST to point at a fixture.
+ECO_MANIFEST="${ECO_MANIFEST:-$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/eco.conf}"
 
-ECO_CONF_CHANNELS=()
-ECO_CONF_BINS=()
-ECO_CONF_PKGS=()
-ECO_CONF_FLAGS=()
-ECO_CONF_DEFAULTS=()
+ECO_MANIFEST_CHANNELS=()
+ECO_MANIFEST_BINS=()
+ECO_MANIFEST_PKGS=()
+ECO_MANIFEST_FLAGS=()
+ECO_MANIFEST_DEFAULTS=()
 
-# eco_conf_load — parse and validate ECO_CONF into the ECO_CONF_* arrays.
+# eco_manifest_load — parse and validate ECO_MANIFEST into the ECO_MANIFEST_* arrays.
 # Loudly fails on: unreadable file, empty manifest, malformed rows, unknown
 # channels, bad defaults, empty/duplicate bins or pkgs, bins with slashes,
 # flags with spaces.
-eco_conf_load() {
-    [[ -f "$ECO_CONF" ]] || { warn "eco.conf not found: $ECO_CONF"; return 1; }
-    ECO_CONF_CHANNELS=()
-    ECO_CONF_BINS=()
-    ECO_CONF_PKGS=()
-    ECO_CONF_FLAGS=()
-    ECO_CONF_DEFAULTS=()
+eco_manifest_load() {
+    [[ -f "$ECO_MANIFEST" ]] || { warn "eco.conf not found: $ECO_MANIFEST"; return 1; }
+    ECO_MANIFEST_CHANNELS=()
+    ECO_MANIFEST_BINS=()
+    ECO_MANIFEST_PKGS=()
+    ECO_MANIFEST_FLAGS=()
+    ECO_MANIFEST_DEFAULTS=()
     local line ch def bin pkg flag extra lineno=0
     while IFS= read -r line || [[ -n "$line" ]]; do
         lineno=$((lineno + 1))
@@ -94,25 +94,25 @@ eco_conf_load() {
             warn "eco.conf:$lineno: expected <channel> <default> <bin> <pkg> [flag]"
             return 1
         fi
-        ECO_CONF_CHANNELS+=("$ch")
-        ECO_CONF_BINS+=("$bin")
-        ECO_CONF_PKGS+=("$pkg")
-        ECO_CONF_FLAGS+=("$flag")
-        ECO_CONF_DEFAULTS+=("$def")
-    done < "$ECO_CONF"
-    eco_conf_validate
+        ECO_MANIFEST_CHANNELS+=("$ch")
+        ECO_MANIFEST_BINS+=("$bin")
+        ECO_MANIFEST_PKGS+=("$pkg")
+        ECO_MANIFEST_FLAGS+=("$flag")
+        ECO_MANIFEST_DEFAULTS+=("$def")
+    done < "$ECO_MANIFEST"
+    eco_manifest_validate
 }
 
-# eco_conf_validate — structural checks over the loaded arrays.
-eco_conf_validate() {
-    ((${#ECO_CONF_BINS[@]})) || { warn "eco.conf is empty"; return 1; }
+# eco_manifest_validate — structural checks over the loaded arrays.
+eco_manifest_validate() {
+    ((${#ECO_MANIFEST_BINS[@]})) || { warn "eco.conf is empty"; return 1; }
     local i j ch def bin pkg flag
-    for i in "${!ECO_CONF_BINS[@]}"; do
-        ch="${ECO_CONF_CHANNELS[i]}"
-        def="${ECO_CONF_DEFAULTS[i]}"
-        bin="${ECO_CONF_BINS[i]}"
-        pkg="${ECO_CONF_PKGS[i]}"
-        flag="${ECO_CONF_FLAGS[i]}"
+    for i in "${!ECO_MANIFEST_BINS[@]}"; do
+        ch="${ECO_MANIFEST_CHANNELS[i]}"
+        def="${ECO_MANIFEST_DEFAULTS[i]}"
+        bin="${ECO_MANIFEST_BINS[i]}"
+        pkg="${ECO_MANIFEST_PKGS[i]}"
+        flag="${ECO_MANIFEST_FLAGS[i]}"
         case "$ch" in
             node|py|go|rust) ;;
             *) warn "eco.conf entry '$bin': channel must be node, py, go or rust, got '$ch'"; return 1 ;;
@@ -139,74 +139,74 @@ eco_conf_validate() {
         for (( j = 0; j < i; j++ )); do
             # A bin is global: every channel lands it in the same prefix, so two
             # rows claiming one name would fight over the same file.
-            [[ "${ECO_CONF_BINS[j]}" == "$bin" ]] \
+            [[ "${ECO_MANIFEST_BINS[j]}" == "$bin" ]] \
                 && { warn "eco.conf: duplicate bin '$bin'"; return 1; }
             # A package is per-channel: the same name can mean different things
             # to npm and pip, so only a repeat inside one channel is a defect.
-            [[ "${ECO_CONF_CHANNELS[j]}" == "$ch" && "${ECO_CONF_PKGS[j]}" == "$pkg" ]] \
+            [[ "${ECO_MANIFEST_CHANNELS[j]}" == "$ch" && "${ECO_MANIFEST_PKGS[j]}" == "$pkg" ]] \
                 && { warn "eco.conf: duplicate pkg '$pkg' in channel $ch"; return 1; }
         done
     done
     return 0
 }
 
-# eco_conf_filter_channel <channel> — narrows the arrays to one channel's rows.
+# eco_manifest_filter_channel <channel> — narrows the arrays to one channel's rows.
 # Guards on possibly-empty arrays are not cosmetic: bash < 4.4 reads an empty
 # expansion under `set -u` as an unbound variable, and CI runs macOS bash 3.2.
 #
 # An unknown channel is refused instead of being filtered to nothing. An empty
 # result is indistinguishable from "this channel has no rows" — rust genuinely
 # has none — so a typo would silently disable a whole channel.
-eco_conf_filter_channel() {
+eco_manifest_filter_channel() {
     local want="$1" i
     case "$want" in
         node|py|go|rust) ;;
-        *) warn "eco_conf_filter_channel: unknown channel '$want'"; return 1 ;;
+        *) warn "eco_manifest_filter_channel: unknown channel '$want'"; return 1 ;;
     esac
     local -a c=() b=() p=() f=() d=()
-    for i in "${!ECO_CONF_BINS[@]}"; do
-        [[ "${ECO_CONF_CHANNELS[i]}" == "$want" ]] || continue
-        c+=("${ECO_CONF_CHANNELS[i]}")
-        b+=("${ECO_CONF_BINS[i]}")
-        p+=("${ECO_CONF_PKGS[i]}")
-        f+=("${ECO_CONF_FLAGS[i]}")
-        d+=("${ECO_CONF_DEFAULTS[i]}")
+    for i in "${!ECO_MANIFEST_BINS[@]}"; do
+        [[ "${ECO_MANIFEST_CHANNELS[i]}" == "$want" ]] || continue
+        c+=("${ECO_MANIFEST_CHANNELS[i]}")
+        b+=("${ECO_MANIFEST_BINS[i]}")
+        p+=("${ECO_MANIFEST_PKGS[i]}")
+        f+=("${ECO_MANIFEST_FLAGS[i]}")
+        d+=("${ECO_MANIFEST_DEFAULTS[i]}")
     done
     if (( ${#c[@]} > 0 )); then
-        ECO_CONF_CHANNELS=("${c[@]}")
-        ECO_CONF_BINS=("${b[@]}")
-        ECO_CONF_PKGS=("${p[@]}")
-        ECO_CONF_FLAGS=("${f[@]}")
-        ECO_CONF_DEFAULTS=("${d[@]}")
+        ECO_MANIFEST_CHANNELS=("${c[@]}")
+        ECO_MANIFEST_BINS=("${b[@]}")
+        ECO_MANIFEST_PKGS=("${p[@]}")
+        ECO_MANIFEST_FLAGS=("${f[@]}")
+        ECO_MANIFEST_DEFAULTS=("${d[@]}")
     else
-        ECO_CONF_CHANNELS=()
-        ECO_CONF_BINS=()
-        ECO_CONF_PKGS=()
-        ECO_CONF_FLAGS=()
-        ECO_CONF_DEFAULTS=()
+        ECO_MANIFEST_CHANNELS=()
+        ECO_MANIFEST_BINS=()
+        ECO_MANIFEST_PKGS=()
+        ECO_MANIFEST_FLAGS=()
+        ECO_MANIFEST_DEFAULTS=()
     fi
 }
 
 # ── Shared per-item manifest install ────────────────────────────
-# eco_manifest_install <installer_fn> <channel> <detect>
-# Walks this channel's conf rows and installs the selected ones. A missing
+# eco_install_manifest <installer_fn> <channel> <detect>
+# Walks this channel's manifest rows and installs the selected ones. A missing
 # y-row is baseline and installs without asking; a missing n-row is optional
-# and asks [y/N] (non-interactive and dry runs take the conf default, skip).
+# and asks [y/N] (non-interactive and dry runs take the manifest default, skip).
 # -y takes every missing row. A dry run asks nothing and executes nothing. A
 # failed row warns and continues; the aggregate exit code reports any failure.
-eco_manifest_install() {
+eco_install_manifest() {
     local installer="$1" channel="$2" detect="${3:-canonical}"
     case "$detect" in
         canonical|path) ;;
-        *) warn "eco_manifest_install: detect must be 'canonical' or 'path', got '$detect'"; return 1 ;;
+        *) warn "eco_install_manifest: detect must be 'canonical' or 'path', got '$detect'"; return 1 ;;
     esac
     local i bin pkg flag def path reply want what
     local -a sel_bins=() sel_pkgs=() sel_flags=()
-    for i in "${!ECO_CONF_BINS[@]}"; do
-        bin="${ECO_CONF_BINS[i]}"
-        pkg="${ECO_CONF_PKGS[i]}"
-        flag="${ECO_CONF_FLAGS[i]}"
-        def="${ECO_CONF_DEFAULTS[i]}"
+    for i in "${!ECO_MANIFEST_BINS[@]}"; do
+        bin="${ECO_MANIFEST_BINS[i]}"
+        pkg="${ECO_MANIFEST_PKGS[i]}"
+        flag="${ECO_MANIFEST_FLAGS[i]}"
+        def="${ECO_MANIFEST_DEFAULTS[i]}"
         path="$ECO_BIN_DIR/$bin"
         if [[ "$detect" == "path" ]]; then
             if is_installed "$bin" "$path"; then
@@ -234,7 +234,7 @@ eco_manifest_install() {
         elif [[ -z "${DOTFILES_NON_INTERACTIVE:-}" && -z "${ECO_DRY_RUN:-}" ]]; then
             # n is optional, so it is asked — but only where an answer can
             # arrive. Non-interactive may still own a terminal, and a dry run
-            # must not block, so both keep the conf default (skip).
+            # must not block, so both keep the manifest default (skip).
             read -rp "$bin not found; install it via $channel? [y/N]: " reply || reply=""
             [[ "$reply" =~ ^[Yy](es)?$ ]] && want=1
         fi
@@ -296,7 +296,7 @@ eco_manifest_install() {
 #   3  runtime unavailable, nothing executed (per-target verbs only, so a caller
 #      can tell "skipped" from "completed")
 #
-#   channel_dispatch <conf_channel> <ensure> <install-target> <update-target> \
+#   channel_dispatch <manifest_channel> <ensure> <install-target> <update-target> \
 #                    <uninstall-target> <list> <installed> <outdated> <manifest> \
 #                    [verb…]
 #
@@ -313,7 +313,7 @@ channel_usage() {
 
 # shellcheck disable=SC2034  # ECO_READ_ONLY / ECO_MACHINE_OUTPUT feed msg() in common.sh
 channel_dispatch() {
-    local conf_channel="$1"
+    local manifest_channel="$1"
     local ensure="$2" act_install="$3" act_update="$4" act_uninstall="$5"
     local act_list="$6" act_installed="$7" act_outdated="$8" act_manifest="$9"
     shift 9
@@ -328,8 +328,8 @@ channel_dispatch() {
 
     # Every other verb reads the manifest (manifest install walks it; the
     # installed/list snapshot translates pkg→bin through it).
-    eco_conf_load || return 1
-    eco_conf_filter_channel "$conf_channel" || return 1
+    eco_manifest_load || return 1
+    eco_manifest_filter_channel "$manifest_channel" || return 1
 
     case "$verb" in
         # Read-only verbs probe, they never prepare a runtime: `fnm install`

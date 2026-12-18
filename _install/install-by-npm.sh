@@ -9,7 +9,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/../_scripts/cli-lifecycle.sh"
-# eco_conf_load/filter run inside channel_dispatch, after the help
+# eco_manifest_load/filter run inside channel_dispatch, after the help
 # guard: a broken manifest must not take `--help` away.
 
 # ── Node environment activation ──────────────────────────────────
@@ -37,7 +37,7 @@ fnm_exec() {
     "$FNM_BIN" exec --using lts-latest -- "$@"
 }
 
-ensure_fnm_node_env() {
+fnm_ensure_node_env() {
     FNM_BIN="$(find_fnm_bin || true)"
     if [[ -z "$FNM_BIN" ]]; then
         warn "fnm not found; skipping npm CLI lifecycle"
@@ -122,7 +122,7 @@ npm_install_global() {
 
 # Channel runtime gate: fnm-managed Node LTS plus a working npm in front of it.
 npm_ensure() {
-    ensure_fnm_node_env || return 1
+    fnm_ensure_node_env || return 1
 
     # `npm prefix -g` prints nothing when npm is missing.
     local npm_prefix
@@ -192,7 +192,7 @@ npm_query_outdated() {
 # ── list mode ───────────────────────────────────────────────────
 # Read-only: emit "pkg version latest_or_?" rows for the whole prefix.
 # Latest comes from the outdated query; a failed latest query degrades to "?".
-npm_list_installed() {
+npm_list_raw() {
     local ls_raw ls_rc=0
     ls_raw="$(fnm_exec npm ls -g --prefix "$LOCAL_PREFIX" --depth=0 --json 2>/dev/null)" || ls_rc=$?
     if (( ls_rc != 0 )); then
@@ -220,12 +220,12 @@ npm_list_installed() {
 # Bins come from the installed package.json in one node run for the whole
 # listing. A registered row keys on its manifest bin; an unmanaged one on its
 # first bin, then on the raw name.
-npm_installed_by_bin() {
+npm_snapshot() {
     local rows pkg ver i primary aliases bins
     local -a installed=() bin_pkgs=() bin_names=()
     # Read first, then loop: piping into `while` would make the pipeline status
     # the loop's (always 0) and turn a failed listing into "nothing installed".
-    rows="$(npm_list_installed)" || return 1
+    rows="$(npm_list_raw)" || return 1
     [[ -n "$rows" ]] || return 0
     while read -r pkg ver; do
         [[ -n "$pkg" ]] && installed+=("$pkg")
@@ -239,9 +239,9 @@ npm_installed_by_bin() {
         [[ -n "$pkg" ]] || continue
         primary=""
         aliases=""
-        for i in "${!ECO_CONF_PKGS[@]}"; do
-            if [[ "${ECO_CONF_PKGS[i]}" == "$pkg" ]]; then
-                primary="${ECO_CONF_BINS[i]}"
+        for i in "${!ECO_MANIFEST_PKGS[@]}"; do
+            if [[ "${ECO_MANIFEST_PKGS[i]}" == "$pkg" ]]; then
+                primary="${ECO_MANIFEST_BINS[i]}"
                 break
             fi
         done
@@ -292,7 +292,7 @@ npm_pkg_bins_all() {
 # reports it); a failed latest query only degrades that column to "?".
 npm_list_rows() {
     local installed_rows latest_rows="" outdated_out outdated_rc=0 query_failed=0
-    if ! installed_rows="$(npm_list_installed 2>/dev/null)"; then
+    if ! installed_rows="$(npm_list_raw 2>/dev/null)"; then
         warn "npm ls failed; cannot list npm CLIs" >&2
         return 1
     fi
@@ -338,13 +338,13 @@ npm_list_rows() {
 main() {
     channel_dispatch node \
         npm_ensure npm_install_target npm_update_target npm_uninstall_target \
-        npm_list_rows npm_installed_by_bin npm_query_outdated npm_manifest_install \
+        npm_list_rows npm_snapshot npm_query_outdated npm_install_manifest \
         "$@"
 }
 
 # install every selected eco.conf row for this channel.
-npm_manifest_install() {
-    eco_manifest_install npm_install_target npm "$(channel_detect npm)"
+npm_install_manifest() {
+    eco_install_manifest npm_install_target npm "$(channel_detect_mode npm)"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

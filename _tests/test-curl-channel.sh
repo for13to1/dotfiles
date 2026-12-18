@@ -206,7 +206,7 @@ assert_conf_reject() {
         source "$1/_scripts/common.sh"
         source "$1/_scripts/provision.sh"
         source "$1/_install/install-by-curl.sh"
-        official_installers_load
+        official_manifest_load
     ' _ "$ROOT" >/dev/null 2>&1; then
         fail "$desc"
     fi
@@ -217,7 +217,7 @@ bash -c '
     source "$1/_scripts/common.sh"
     source "$1/_scripts/provision.sh"
     source "$1/_install/install-by-curl.sh"
-    official_installers_load
+    official_manifest_load
 ' _ "$ROOT" >/dev/null 2>&1 || fail "the shipped official_installers.conf must load"
 
 assert_conf_reject "a missing field must be rejected" 'y x https://x/u'
@@ -260,7 +260,7 @@ HOME="$TMP/argv-home" PATH="/usr/bin:/bin" ARGV_LOG="$ARGV_LOG" \
     source "$1/_scripts/provision.sh"
     source "$1/_install/install-by-curl.sh"
     fetch() { :; }
-    run_official_installers
+    official_install_manifest
 ' _ "$ROOT" >"$TMP/argv-run.out" 2>&1 \
     || { cat "$TMP/argv-run.out"; fail "the argv run must succeed"; }
 cat > "$TMP/argv.expected" <<'EOF'
@@ -301,7 +301,7 @@ SHARED_LOG="$SHARED_LOG" HOME="$TMP/shared-home" PATH="$SHARED_BIN:/usr/bin:/bin
     source "$1/_scripts/provision.sh"
     source "$1/_install/install-by-curl.sh"
     fetch() { :; }
-    run_official_installers
+    official_install_manifest
 ' _ "$ROOT" >"$TMP/shared-argv.out" 2>&1 \
     || { cat "$TMP/shared-argv.out"; fail "the shared-interpreter run must succeed"; }
 cat > "$TMP/shared-argv.expected" <<'EOF'
@@ -343,7 +343,7 @@ prompt_run() {
         source "$1/_scripts/common.sh"
         source "$1/_scripts/provision.sh"
         source "$1/_install/install-by-curl.sh"
-        run_official_installers "$2"
+        official_install_manifest "$2"
     ' _ "$ROOT" "$assume" <<<"$reply" >/dev/null 2>&1
 }
 
@@ -388,7 +388,7 @@ if INT_LOG="$INT_LOG" HOME="$INT_HOME" PATH="$INT_MOCK:/usr/bin:/bin" \
     source "$1/_scripts/common.sh"
     source "$1/_scripts/provision.sh"
     source "$1/_install/install-by-curl.sh"
-    run_official_installers
+    official_install_manifest
 ' _ "$ROOT" >"$TMP/int.out" 2>&1; then
     fail "a missing interpreter must fail the channel before any download"
 fi
@@ -410,7 +410,7 @@ INT_LOG="$INT_LOG" HOME="$INT_HOME" PATH="$INT_MOCK:/usr/bin:/bin" \
     source "$1/_scripts/common.sh"
     source "$1/_scripts/provision.sh"
     source "$1/_install/install-by-curl.sh"
-    run_official_installers
+    official_install_manifest
 ' _ "$ROOT" >"$TMP/int-installed.out" 2>&1 \
     || fail "an installed row must not be blocked by a missing interpreter"
 [[ ! -s "$INT_LOG" ]] || fail "an installed row must not download"
@@ -428,7 +428,7 @@ INT_LOG="$INT_LOG" HOME="$DIR_HOME" PATH="$INT_MOCK:/usr/bin:/bin" \
     source "$1/_scripts/common.sh"
     source "$1/_scripts/provision.sh"
     source "$1/_install/install-by-curl.sh"
-    run_official_installers
+    official_install_manifest
 ' _ "$ROOT" >"$TMP/dir-seat.out" 2>&1 \
     || { cat "$TMP/dir-seat.out"; fail "a directory at the detect seat must not block the install"; }
 grep -q 'DOWNLOAD' "$INT_LOG" \
@@ -445,7 +445,7 @@ INT_LOG="$INT_LOG" HOME="$INT_HOME" PATH="$INT_MOCK:/usr/bin:/bin" \
     source "$1/_scripts/common.sh"
     source "$1/_scripts/provision.sh"
     source "$1/_install/install-by-curl.sh"
-    run_official_installers
+    official_install_manifest
 ' _ "$ROOT" >"$TMP/int-prompt-skip.out" 2>&1 \
     || fail "a skipped n row must not need its interpreter"
 [[ ! -s "$INT_LOG" ]] || fail "a skipped n row must not download"
@@ -460,7 +460,7 @@ if INT_LOG="$INT_LOG" HOME="$INT_HOME" PATH="$INT_MOCK:/usr/bin:/bin" \
     source "$1/_scripts/common.sh"
     source "$1/_scripts/provision.sh"
     source "$1/_install/install-by-curl.sh"
-    run_official_installers 1
+    official_install_manifest 1
 ' _ "$ROOT" >"$TMP/int-prompt-approved.out" 2>&1; then
     fail "an approved n row with a missing interpreter must fail"
 fi
@@ -468,7 +468,7 @@ fi
 grep -q 'interpreter not found' "$TMP/int-prompt-approved.out" \
     || fail "an approved n row must report the missing interpreter"
 
-# install_script runs left of `|| rc=1`, where bash disables -e, so mktemp is
+# official_install_script runs left of `|| rc=1`, where bash disables -e, so mktemp is
 # checked explicitly.
 MKTEMP_FAIL_HOME="$TMP/mktemp-fail-home"
 mkdir -p "$MKTEMP_FAIL_HOME"
@@ -479,10 +479,10 @@ if HOME="$MKTEMP_FAIL_HOME" PATH="$MOCK_BIN:/usr/bin:/bin" \
     source "$1/_scripts/common.sh"
     source "$1/_install/install-by-curl.sh"
     fetch() { printf "FETCH_CALLED\n"; }
-    install_script fnm https://x/1 sh || rc=1
+    official_install_script fnm https://x/1 sh || rc=1
     exit "${rc:-0}"
 ' _ "$ROOT" >"$TMP/mktemp-fail.out" 2>&1; then
-    fail "a missing temp dir must fail install_script"
+    fail "a missing temp dir must fail official_install_script"
 fi
 grep -q 'FETCH_CALLED' "$TMP/mktemp-fail.out" \
     && fail "no download may start when the temp file cannot be created"

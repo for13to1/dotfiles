@@ -9,7 +9,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/../_scripts/cli-lifecycle.sh"
-# eco_conf_load/filter run inside channel_dispatch, after the help
+# eco_manifest_load/filter run inside channel_dispatch, after the help
 # guard: a broken manifest must not take `--help` away.
 
 find_uv_bin() {
@@ -108,7 +108,7 @@ uv_query_outdated() {
 # Read-only: emit "pkg version latest_or_?" rows for the whole tool list.
 # `uv tool list` prints a header per tool followed by its executables as
 # "- <exe>" lines; those are the on-disk identity and are kept as aliases.
-uv_list_installed() {
+uv_list_raw() {
     local uv_bin listed
     uv_bin="$(find_uv_bin)" || return 1
     listed="$("$uv_bin" tool list 2>/dev/null)" || return 1
@@ -131,17 +131,17 @@ uv_list_installed() {
 # "tool version [executables]" → "bin version tool executables". The key is
 # the manifest bin (or the tool name), the package is the tool, and the
 # executables are the disk witnesses (python-lsp-server → pylsp).
-uv_installed_by_bin() {
+uv_snapshot() {
     local rows pkg ver exes i bin
     # Read first, then loop: piping into `while` would make the pipeline status
     # the loop's (always 0) and turn a failed listing into "nothing installed".
-    rows="$(uv_list_installed)" || return 1
+    rows="$(uv_list_raw)" || return 1
     while read -r pkg ver exes; do
         [[ -n "$pkg" ]] || continue
         bin="$pkg"
-        for i in "${!ECO_CONF_PKGS[@]}"; do
-            if [[ "${ECO_CONF_PKGS[i]}" == "$pkg" ]]; then
-                bin="${ECO_CONF_BINS[i]}"
+        for i in "${!ECO_MANIFEST_PKGS[@]}"; do
+            if [[ "${ECO_MANIFEST_PKGS[i]}" == "$pkg" ]]; then
+                bin="${ECO_MANIFEST_BINS[i]}"
                 break
             fi
         done
@@ -151,7 +151,7 @@ uv_installed_by_bin() {
 
 uv_list_rows() {
     local installed_rows latest_rows="" outdated_out="" outdated_rc=0 query_failed=0
-    if ! installed_rows="$(uv_list_installed 2>/dev/null)"; then
+    if ! installed_rows="$(uv_list_raw 2>/dev/null)"; then
         warn "uv tool list failed; cannot list Python CLIs" >&2
         return 1
     fi
@@ -179,13 +179,13 @@ uv_list_rows() {
 main() {
     channel_dispatch py \
         uv_ensure uv_install_target uv_update_target uv_uninstall_target \
-        uv_list_rows uv_installed_by_bin uv_query_outdated uv_manifest_install \
+        uv_list_rows uv_snapshot uv_query_outdated uv_install_manifest \
         "$@"
 }
 
 # install every selected eco.conf row for this channel.
-uv_manifest_install() {
-    eco_manifest_install uv_install_target "uv tool" "$(channel_detect uv)"
+uv_install_manifest() {
+    eco_install_manifest uv_install_target uv "$(channel_detect_mode uv)"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
