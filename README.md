@@ -2,11 +2,11 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-我的跨平台 (macOS, arch Linux, Debian-like) 开发环境配置，使用 [GNU Stow](https://www.gnu.org/software/stow/) 管理软链接。
+我的跨平台 (macOS、Arch Linux、Debian 系 Linux) 开发环境配置，使用 [GNU Stow](https://www.gnu.org/software/stow/) 管理软链接。
 
 ## 🧭 核心概念
 
-- **基础设施**（`_` 前缀：`_install`/`_bootstrap`/`_scripts`/`_docs`/`_setup`/`_tests`/`_vendor`）：安装、部署、测试与文档，只存在于仓库内，不部署到用户环境。
+- **基础设施**（`_` 前缀：`_install`/`_bootstrap`/`_scripts`/`_docs`/`_setup`/`_tests`/`_vendor`）：提供安装、部署、测试脚本与文档，不作为 Stow 配置包挂载。
 - **本地配置**（`~/.zshrc.local`、`~/.gitconfig.local`）：每台机器独有，不纳入版本控制。
 - **配置包**（`agents`/`zsh`/`git`/`vim`/`nvim`/`tmux`/`ripgrep`/`npm`）：由 GNU Stow 软链接部署到 `~`；模块清单见 `_scripts/modules.conf`（单一真值源，`bootstrap.sh` 与 `make sync` 共同读取）。
 
@@ -26,7 +26,7 @@ dotfiles/
 ├── npm/                        # Stow 包：npm 配置
 ├── vscode/                     # VSCode 配置备份
 ├── proj-setup/                 # 项目配置工具及模板
-├── _install/                   # 软件安装：按分组安装+npm/uv/go 生态安装
+├── _install/                   # 软件安装：系统包、官方脚本与 npm/uv/go/cargo 生态包
 ├── _bootstrap/                 # 环境部署脚本（SSH/Git/Shell/编辑器/工具）
 ├── _docs/                      # 使用文档说明
 ├── _vendor/                    # Vendor Skills
@@ -41,7 +41,7 @@ dotfiles/
 ├── .gitattributes
 ├── .gitignore
 ├── .gitmodules                 # _vendor 外部技能子模块
-├── .python-version             # uv 解释器版本（3.14）
+├── .python-version             # uv 使用的 Python 版本（3.14）
 ├── LICENSE                     # MIT
 └── README.md
 ```
@@ -59,11 +59,11 @@ cd ~/dotfiles && bash bootstrap.sh
 `bootstrap.sh` 会自动引导并处理以下流程：
 
 1. **环境检测**：识别操作系统并准备核心依赖——macOS 校验 Xcode CLT（缺失时触发安装引导，需在系统对话框确认后重跑）并自动安装 Homebrew；Linux 确保 zsh、stow、make 可用。
-2. **软件安装**：按默认组安装系统软件（brew/apt/pacman），macOS 应用系统设置；apt 缺失的 fnm/rustup/uv 由官方安装器补齐。
-3. **生态工具**：通过 npm/uv/go 统一安装 CLI，交互询问与自动安装的清单见各渠道源码（`_install/install-by-*.sh`）的 `eco_cli` 声明，三平台一致。
+2. **软件安装**：按默认组安装系统软件（brew/apt/pacman），macOS 应用系统设置。
+3. **补装工具**：先运行 `_scripts/official_installers.conf` 中的官方脚本，补齐缺失的 fnm、rustup、uv；再按 `node → py → go → rust` 运行 `eco`，安装 `_scripts/eco.conf` 中的工具。
 4. **SSH 设施**：交互式生成/检测 SSH 密钥，加固目录权限。
 5. **Git 配置**：交互式创建本地身份配置，启用 pre-push 钩子。
-6. **Shell 环境**：部署 Oh My Zsh 及其插件生态；交互模式下自动切换默认 Shell。
+6. **Shell 环境**：部署 Oh My Zsh 及其插件；交互模式下自动切换默认 Shell。
 7. **Stow 挂载**：使用 `stow` 构建全局符号链接，自动备份文件冲突。
 8. **tmux 插件**：同步 tpm 插件（见 `_scripts/tmux-plugins.sh`）。
 9. **编辑器插件**：交互式同步 Neovim/Vim 的扩展插件。
@@ -76,7 +76,12 @@ cd ~/dotfiles && bash bootstrap.sh
 cd ~/dotfiles && DOTFILES_NON_INTERACTIVE=1 bash bootstrap.sh
 ```
 
-该模式使用默认选项：镜像源默认 TUNA，不自动生成 SSH 密钥或 Git 本地配置，跳过编辑器插件同步与默认 Shell 切换；交互式询问的 CLI 全部跳过，生态工具仅自动安装无需确认的条目（清单见各渠道源码的 `eco_cli` 声明）；各平台仍按其既定安装路径完成默认软件包、系统设置和开发工具链部署。
+该模式不发起交互询问：
+
+- 镜像源默认使用 TUNA。
+- 不生成 SSH 密钥或 Git 本地配置，跳过编辑器插件同步与默认 Shell 切换。
+- `_scripts/official_installers.conf` 与 `_scripts/eco.conf` 中缺失的 `y` 条目自动安装，`n` 条目跳过。
+- 系统软件安装、macOS 系统设置和配置部署仍按原流程执行。
 
 ## 🖥️ 本地配置
 
@@ -119,7 +124,7 @@ Stow 包由 `_scripts/modules.conf` 统一登记，`make sync` 与 `bootstrap.sh
 
 ##### 新增配置包
 
-以 `example` 模块为例
+以 `example` 模块为例：
 
 ```bash
 mkdir -p ~/dotfiles/example
@@ -160,7 +165,7 @@ make doctor # 诊断本机核心工具、本地配置与 Stow 同步状态
 
 #### 环境注入
 
-新增工具 PATH 时，使用条件判断包裹，如：
+向 PATH 添加目录时，先检查目录是否存在。下面以 Homebrew 安装的 PostgreSQL 为例：
 
 ```bash
 # >>> postgresql@18 loading >>>
@@ -170,8 +175,25 @@ make doctor # 诊断本机核心工具、本地配置与 Stow 同步状态
 
 ### 软件安装
 
-软件按平台分组安装，`_install/<platform>/<group>.group` 是组文件，`_install/install` 是统一安装入口
-（预览合并安装、多选组安装、途径边界与 `.group` 文件编辑方式见 [`_docs/install.md`](_docs/install.md)）。
+| 安装渠道 | 清单 | 执行器 |
+| --- | --- | --- |
+| 系统包管理器 | `_install/<platform>/*.group` | `_install/install` |
+| 官方安装脚本 | `_scripts/official_installers.conf` | `_install/install-by-curl.sh` |
+| 生态包管理器 | `_scripts/eco.conf` | `_install/eco.sh` |
+
+`.group` 按平台分组、组间可重复包名。
+
+`eco` 的常用命令：
+
+```bash
+eco node list               # 已装 + 最新版本
+eco node install            # 补装清单里缺的
+eco node install -y biome   # 装指定包，不问
+eco node update             # 升级 node 渠道全部已装
+eco go uninstall gopls      # 卸载
+```
+
+详见 [`_docs/install.md`](_docs/install.md)。
 
 ### 镜像管理
 
@@ -196,7 +218,7 @@ brew_mirror reset        # 重置为官方源
 
 ## 💡 最佳实践记录
 
-- **Git**: 始终优先通过 Homebrew 安装 Git，以解决 macOS 自带版本在某些网络环境下的 SSL 报错问题。
+- **Git**: 始终优先通过 Homebrew 安装 Git，以避免 macOS 自带版本在某些网络环境下的 SSL 报错问题。
 - **Rust (rustup)**: 安装时建议使用静默模式并禁止修改系统 PATH（因为本项目已接管）：`rustup-init -y --no-modify-path`。
 - **Go (golang)**: `GOBIN`（产物）：`~/go/bin` → `~/.local/bin`；`GOMODCACHE`（模块缓存）：`~/go/pkg/mod` → `~/.cache/go-mod`。经 `go env -w` 写进 Go 用户配置，对所有 `go` 命令生效；`GOPATH` 不设置（module 模式下它的作用已被这两者接管）。
 - **Conda (Miniforge)**: **不用**运行 `conda init`，直接依赖 `lazy loading` 实现加速启动。

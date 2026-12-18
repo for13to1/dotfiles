@@ -26,6 +26,20 @@ main() {
         warn "proj-setup.sh not found; skipping deployment"
     fi
 
+    if [[ -f "$repo_dir/_install/eco.sh" ]]; then
+        # proj-setup/fd/bat skip whenever the path exists at all. Here an
+        # existing symlink is still ours to repoint; only a real file is
+        # somebody else's.
+        if [[ -e "$HOME/.local/bin/eco" && ! -L "$HOME/.local/bin/eco" ]]; then
+            warn "$HOME/.local/bin/eco exists and is not a symlink; leaving it alone"
+        else
+            ln -sf "$repo_dir/_install/eco.sh" "$HOME/.local/bin/eco"
+            ok "eco deployed to ~/.local/bin/eco"
+        fi
+    else
+        warn "eco.sh not found; skipping deployment"
+    fi
+
     if is_debian_like; then
         if command -v fdfind &>/dev/null && [[ ! -e "$HOME/.local/bin/fd" ]]; then
             ln -sf "$(command -v fdfind)" "$HOME/.local/bin/fd"

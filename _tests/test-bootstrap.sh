@@ -210,5 +210,59 @@ HOME="$TEST_HOME" bash "$ROOT/_bootstrap/tools.sh" "$ROOT" >/dev/null
 [[ -L "$TEST_HOME/.local/bin/proj-setup" ]] || fail "Tools component must deploy proj-setup as a symlink"
 [[ "$(readlink "$TEST_HOME/.local/bin/proj-setup")" == "$ROOT/proj-setup/bin/proj-setup.sh" ]] \
     || fail "proj-setup symlink must target the repository command"
+[[ -L "$TEST_HOME/.local/bin/eco" ]] || fail "Tools component must deploy eco as a symlink"
+[[ "$(readlink "$TEST_HOME/.local/bin/eco")" == "$ROOT/_install/eco.sh" ]] \
+    || fail "eco symlink must target the repository entrypoint"
+
+# ── bootstrap step 3: official installers run before the eco channels ──
+# Copy the repo's bootstrap.sh and _scripts into an isolated tree, stub the
+# _bootstrap/_install scripts to record their invocation order, and check that
+# install-by-curl.sh runs before eco.sh <channel> install.
+STEP3_ROOT="$TMP/step3"
+STEP3_HOME="$TMP/step3-home"
+STEP3_LOG="$TMP/step3.log"
+mkdir -p "$STEP3_ROOT/_bootstrap" "$STEP3_ROOT/_scripts" "$STEP3_ROOT/_install" "$STEP3_HOME"
+cp "$ROOT/bootstrap.sh" "$STEP3_ROOT/bootstrap.sh"
+cp "$ROOT/_scripts/common.sh" "$STEP3_ROOT/_scripts/common.sh"
+cp "$ROOT/_scripts/modules.conf" "$STEP3_ROOT/_scripts/modules.conf"
+cp "$ROOT/_scripts/list-modules.sh" "$STEP3_ROOT/_scripts/list-modules.sh"
+for stub in _bootstrap/pkg-linux.sh _bootstrap/pkg-mac.sh _bootstrap/ssh.sh \
+            _bootstrap/git.sh _bootstrap/shell.sh _bootstrap/editors.sh _bootstrap/tools.sh \
+            _scripts/stow-sync.sh _scripts/tmux-plugins.sh \
+            _install/eco.sh _install/install-by-curl.sh; do
+    cat > "$STEP3_ROOT/$stub" <<'EOF'
+#!/usr/bin/env bash
+printf '%s %s\n' "$(basename "$0")" "$*" >> "$BOOTSTRAP_STEP3_LOG"
+exit 0
+EOF
+    chmod +x "$STEP3_ROOT/$stub"
+done
+: > "$STEP3_LOG"
+HOME="$STEP3_HOME" BOOTSTRAP_STEP3_LOG="$STEP3_LOG" \
+    bash "$STEP3_ROOT/bootstrap.sh" >"$TMP/step3.out" 2>&1 \
+    || { cat "$TMP/step3.out"; fail "the bootstrap.sh step 3 run must succeed"; }
+
+# install-by-curl.sh precedes every eco.sh invocation.
+curl_line="$(grep -n '^install-by-curl.sh' "$STEP3_LOG" | head -1 | cut -d: -f1)"
+[[ -n "$curl_line" ]] || fail "bootstrap step 3 must call install-by-curl.sh"
+eco_first="$(grep -n '^eco.sh ' "$STEP3_LOG" | head -1 | cut -d: -f1)"
+[[ -n "$eco_first" ]] || fail "bootstrap step 3 must call eco.sh"
+(( curl_line < eco_first )) \
+    || fail "install-by-curl.sh must run before the eco channels"
+
+# All four eco channels are visited, in order.
+[[ "$(grep '^eco.sh ' "$STEP3_LOG" | tr '\n' ' ')" == \
+   *'eco.sh node install'*'eco.sh py install'*'eco.sh go install'*'eco.sh rust install'* ]] \
+    || fail "bootstrap step 3 must install every eco channel in order"
+
+# DOTFILES_SKIP_ECOSYSTEM_TOOLS skips both the official installer and eco.
+: > "$STEP3_LOG"
+HOME="$STEP3_HOME" BOOTSTRAP_STEP3_LOG="$STEP3_LOG" DOTFILES_SKIP_ECOSYSTEM_TOOLS=1 \
+    bash "$STEP3_ROOT/bootstrap.sh" >"$TMP/step3-skip.out" 2>&1 \
+    || { cat "$TMP/step3-skip.out"; fail "the skipped bootstrap run must succeed"; }
+! grep -q 'install-by-curl.sh' "$STEP3_LOG" \
+    || fail "DOTFILES_SKIP_ECOSYSTEM_TOOLS must skip the official installers"
+! grep -q 'eco.sh ' "$STEP3_LOG" \
+    || fail "DOTFILES_SKIP_ECOSYSTEM_TOOLS must skip the eco channels"
 
 echo "PASS bootstrap tests"

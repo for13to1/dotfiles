@@ -34,12 +34,23 @@ case "$OS" in
         ;;
 esac
 
-# ── 3. Ecosystem tools (platform-independent npm/uv/go) ────────
-# pi/codex/opencode/... and gopls/gofumpt have no system package source;
-# identical on every platform. The curl channel (fnm/rustup/uv runtimes) is
-# platform-specific and lives inside pkg-linux's apt branch.
-if ! install_ecosystem_tools; then
-    warn "Some ecosystem tool installs failed; run the affected _install/install-by-*.sh scripts later to retry."
+# ── 3. Tools (platform-independent official installers + eco) ──
+# Check and supply missing toolchain managers before running eco on every
+# platform. In particular, the node channel needs fnm.
+# DOTFILES_SKIP_ECOSYSTEM_TOOLS=1 skips everything (tests: no network).
+if [[ -z "${DOTFILES_SKIP_ECOSYSTEM_TOOLS:-}" ]]; then
+    if ! bash "$DOTFILES_DIR/_install/install-by-curl.sh"; then
+        warn "Some official installer installs failed; run 'bash \"$DOTFILES_DIR/_install/install-by-curl.sh\"' later to retry."
+    fi
+    # No -y here on purpose: eco.conf's y/n column decides which rows install
+    # (y rows install unasked, n rows ask), and -y would override that
+    # selection by taking every row.
+    for _eco_ch in node py go rust; do
+        if ! bash "$DOTFILES_DIR/_install/eco.sh" "$_eco_ch" install; then
+            warn "Some $_eco_ch tool installs failed; run 'bash \"$DOTFILES_DIR/_install/eco.sh\" $_eco_ch install' later to retry."
+        fi
+    done
+    unset _eco_ch
 fi
 
 # ── 4-6. Host base configuration ────────────────────────────────

@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
-# _install/install-by-go.sh — Go CLI installs via `go install`
+# _install/install-by-go.sh — Go CLI lifecycle (install/upgrade/uninstall) via `go install`
 #
 # Toolchain comes from the package manager; this channel pins GOBIN and
-# GOMODCACHE in GOENV and installs the Go editor tools (gopls, gofumpt) into the
-# shared ~/.local/bin CLI prefix.
+# GOMODCACHE in GOENV and installs the Go editor tools (gopls, gofumpt) into
+# the shared ~/.local/bin CLI prefix.
+
+# The CLI shape (verbs, argument guards, exit codes) is channel_dispatch in
+# _scripts/cli-lifecycle.sh; this file only supplies the go-specific parts.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
-source "$SCRIPT_DIR/../_scripts/common.sh"
+source "$SCRIPT_DIR/../_scripts/cli-lifecycle.sh"
+# eco_conf_load/filter run inside channel_dispatch, after the help
+# guard: a broken manifest must not take `--help` away.
 
 # Go layout declared by this repo: GOBIN is the shared ~/.local/bin prefix
-# (CLI_BIN_DIR from common.sh), and GOMODCACHE lives under ~/.cache instead of
+# (ECO_BIN_DIR from common.sh), and GOMODCACHE lives under ~/.cache instead of
 # Go's default ~/go/pkg/mod. GOPATH is left alone — GOBIN and GOMODCACHE take
 # over its only remaining roles in module mode.
 GO_LAYOUT=(
-    "GOBIN=$CLI_BIN_DIR"
+    "GOBIN=$ECO_BIN_DIR"
     "GOMODCACHE=$HOME/.cache/go-mod"
 )
 
@@ -28,7 +33,7 @@ find_go_bin() {
 # are the source of truth, so values are written unconditionally; a value the
 # user actually set (persisted in GOENV or exported) is reported when it
 # differs, while Go's built-in defaults are never reported. `go env -w` is
-# idempotent and a failed write only warns — installs target CLI_BIN_DIR anyway.
+# idempotent and a failed write only warns — installs target ECO_BIN_DIR anyway.
 ensure_go_layout() {
     local go_bin env_file pair key want cur
     go_bin="$(find_go_bin)" || return 1
@@ -47,8 +52,7 @@ ensure_go_layout() {
             warn "$key=$cur in $env_file; replacing it with $want"
         fi
 
-        # A value exported in this shell wins over GOENV, so the write below
-        # cannot change what this shell uses — report that instead.
+        # An exported value wins over GOENV; report it instead.
         if [[ -n "${!key:-}" && "${!key}" != "$want" ]]; then
             warn "$key=${!key} is exported in this shell; go env -w will not override it"
         fi
@@ -58,28 +62,217 @@ ensure_go_layout() {
         || warn "go env -w failed; the Go layout may not be persisted"
 }
 
-# The single go-channel installer. @latest is the channel default (no per-tool
-# version pinning yet), and $2 is reserved.
+# Channel runtime gate: Go must be present; the layout write belongs to the
+# channel contract, so it runs for every mutation verb (idempotent, warn-only
+# on write). Read-only verbs must not persist anything.
+go_ensure() {
+    if [[ -z "$(find_go_bin || true)" ]]; then
+        warn "go not found; skipping Go CLI lifecycle"
+        return 1
+    fi
+    [[ -n "${ECO_READ_ONLY:-}" ]] && return 0
+    ensure_go_layout
+}
+
+# The single go-channel installer. @latest is the channel default: eco does not
+# pin versions, so a user-supplied pin is refused before reaching here.
+# The flag slot is reserved.
 go_install_one() {
     local go_bin
     go_bin="$(find_go_bin)" || return 1
-    GOBIN="$CLI_BIN_DIR" "$go_bin" install "$1@latest"
+    GOBIN="$ECO_BIN_DIR" "$go_bin" install "$2@latest"
 }
 
-# ── go CLI registry ──────────────────────────────────────────────
-eco_cli gopls    golang.org/x/tools/gopls  ""  --always
-eco_cli gofumpt  mvdan.cc/gofumpt          ""  --always
+# go has no separate upgrade verb: reinstalling at @latest is the upgrade, and
+# it writes the same GOBIN binary. One implementation, two entry points.
+go_update_one() {
+    go_install_one "$@"
+}
 
-main() {
-    validate_cli_registry
+# The go-channel uninstaller: `go install` only writes GOBIN binaries, so
+# removal deletes the binary; the shared GOMODCACHE is left alone.
+#
+# ECO_BIN_DIR is shared with every other channel, so the file here might be
+# npm's, uv's, or a hand-placed script. Only delete a file that carries Go
+# module metadata, and name where a foreign install actually lives.
+go_uninstall_one() {
+    local bin="$1" target="$ECO_BIN_DIR/$1" go_bin meta found
+    if [[ ! -x "$target" ]]; then
+        found="$(command -v "$bin" 2>/dev/null || true)"
+        if [[ -n "$found" ]]; then
+            warn "$bin is not in $ECO_BIN_DIR; it is installed at $found (not managed by eco)"
+        else
+            warn "$bin not found in $ECO_BIN_DIR; nothing was removed"
+        fi
+        return 1
+    fi
+    go_bin="$(find_go_bin)" || return 1
+    meta="$("$go_bin" version -m "$target" 2>/dev/null)" || meta=""
+    if ! grep -qE '^[[:space:]]+mod[[:space:]]' <<<"$meta"; then
+        warn "$bin in $ECO_BIN_DIR is not a Go binary; refusing to remove it"
+        return 1
+    fi
+    rm -f "$target"
+}
 
-    if [[ -z "$(find_go_bin || true)" ]]; then
-        warn "go not found; skipping Go CLI installs"
-        return 0
+# ── domain-wide prefix scan ─────────────────────────────────────
+# Scan every executable in ECO_BIN_DIR for embedded Go module metadata.
+# Emits "pkg_path mod_path current" rows. pkg_path is the binary's package
+# path (from the `path` line — what `go install` was given); mod_path is the
+# owning module (from the first `mod` line — the main module). Non-Go
+# binaries have no metadata and are skipped silently.
+go_scan_prefix() {
+    local go_bin f meta mod_path cur pkg_path
+    go_bin="$(find_go_bin)" || return 1
+    local -a bins=()
+    for f in "$ECO_BIN_DIR"/*; do
+        [[ -x "$f" && ! -d "$f" ]] && bins+=("$f")
+    done
+    (( ${#bins[@]} > 0 )) || return 0
+    # One `go version -m` for the whole prefix, not one process per file.
+    # Output is a "<path>: go1.x" header per file, then tab-indented fields.
+    # A non-Go file makes the command exit non-zero while still printing every
+    # readable file, so a non-zero status is no reason to discard the output;
+    # only an empty result falls back to one file at a time.
+    meta="$("$go_bin" version -m "${bins[@]}" 2>/dev/null)" || true
+    if [[ -z "$meta" ]]; then
+        for f in "${bins[@]}"; do
+            local one
+            one="$("$go_bin" version -m "$f" 2>/dev/null)" || continue
+            meta+="$one"$'\n'
+        done
+    fi
+    # No metadata for any candidate is normal: the shared prefix is mostly
+    # npm/uv output, which carries none. A broken toolchain looks identical
+    # from here, so probe it once before calling that "nothing installed".
+    if [[ -z "$meta" ]] && ! "$go_bin" version >/dev/null 2>&1; then
+        warn "go is not working; cannot read Go CLI state" >&2
+        return 1
+    fi
+    [[ -n "$meta" ]] || return 0
+
+    local cur_file="" path_of_file=""
+    while IFS= read -r line; do
+        case "$line" in
+            /*:*)   # "<path>: go1.x" starts a new file section
+                cur_file="${line%:*}"
+                path_of_file=""
+                ;;
+            *$'\t'path$'\t'*)
+                path_of_file="$(printf '%s' "$line" | awk '{ print $2; exit }')"
+                ;;
+            *$'\t'mod$'\t'*)
+                mod_path="$(printf '%s' "$line" | awk '{ print $2; exit }')"
+                cur="$(printf '%s' "$line" | awk '{ print $3; exit }')"
+                [[ -n "$mod_path" && -n "$cur" ]] || continue
+                pkg_path="${path_of_file:-$mod_path}"
+                printf '%s %s %s %s\n' "$pkg_path" "$mod_path" "$cur" "$cur_file"
+                ;;
+        esac
+    done <<<"$meta"
+}
+
+# One batch outdated query over the whole prefix: current versions from the
+# binaries' embedded metadata, latest from the module proxy. Rows without
+# embedded metadata are skipped; a failed lookup fails the query.
+# stdout is the result channel, so warn goes to stderr.
+go_query_outdated() {
+    local go_bin line pkg_path mod_path cur latest listed row scan
+    local -a targets=() rows=()
+    go_bin="$(find_go_bin)" || return 1
+
+    # Read first, then loop: a failed scan inside `< <(...)` would leave the
+    # loop empty and turn "cannot read the prefix" into "nothing outdated".
+    scan="$(go_scan_prefix)" || return 1
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        read -r pkg_path mod_path cur _file <<<"$line"
+        case " ${targets[*]:-} " in
+            *" $mod_path@latest "*) ;;
+            *) targets+=("$mod_path@latest") ;;
+        esac
+        rows+=("$pkg_path $mod_path $cur")
+    done <<<"$scan"
+
+    (( ${#targets[@]} > 0 )) || return 0
+    if ! listed="$("$go_bin" list -m -f '{{.Path}} {{.Version}}' "${targets[@]}" 2>/dev/null)"; then
+        warn "go list -m failed; skipping updates" >&2
+        return 1
     fi
 
-    ensure_go_layout
-    run_cli_registry go_install_one "go install" path
+    for row in "${rows[@]}"; do
+        read -r pkg_path mod_path cur <<<"$row"
+        latest="$(awk -v p="$mod_path" '$1 == p { print $2; exit }' <<<"$listed")"
+        [[ -n "$latest" && "$latest" != "$cur" ]] || continue
+        printf '%s %s %s\n' "$pkg_path" "$cur" "$latest"
+    done
+}
+
+# ── list mode ───────────────────────────────────────────────────
+# Read-only: emit "pkg version latest_or_?" rows for every Go binary in the
+# prefix. A failed module-proxy query degrades latest to "?"; list is lenient.
+#
+# The snapshot emits "bin version pkg_path": the bin is what the user types
+# and detection/removal key on, while pkg_path is what `go install` was given
+# (what update must reinstall from). They differ for cmd/ tools — staticcheck
+# lives at honnef.co/go/tools/cmd/staticcheck — so both are published.
+go_installed_by_bin() {
+    local rows pkg_path mod_path cur file
+    # Read first, then loop: piping into `while` would make the pipeline status
+    # the loop's (always 0) and turn a failed scan into "nothing installed".
+    rows="$(go_scan_prefix)" || return 1
+    while read -r pkg_path mod_path cur file; do
+        [[ -n "$file" ]] || continue
+        printf '%s %s %s\n' "$(basename "$file")" "$cur" "$pkg_path"
+    done <<<"$rows"
+}
+
+go_list_rows() {
+    local go_bin line pkg_path mod_path cur latest listed row query_failed=0 scan
+    local -a targets=() rows=()
+    go_bin="$(find_go_bin)" || return 1
+
+    # Same read-first rule as go_query_outdated, for the same reason.
+    scan="$(go_scan_prefix)" || return 1
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        read -r pkg_path mod_path cur _file <<<"$line"
+        case " ${targets[*]:-} " in
+            *" $mod_path@latest "*) ;;
+            *) targets+=("$mod_path@latest") ;;
+        esac
+        rows+=("$pkg_path $mod_path $cur")
+    done <<<"$scan"
+
+    (( ${#targets[@]} > 0 )) || return 0
+    if ! listed="$("$go_bin" list -m -f '{{.Path}} {{.Version}}' "${targets[@]}" 2>/dev/null)"; then
+        query_failed=1
+    fi
+
+    for row in "${rows[@]}"; do
+        read -r pkg_path mod_path cur <<<"$row"
+        if (( query_failed )); then
+            latest="?"
+        else
+            latest="$(awk -v p="$mod_path" '$1 == p { print $2; exit }' <<<"$listed")"
+            [[ -n "$latest" ]] || latest="?"
+        fi
+        printf '%s %s %s\n' "$pkg_path" "$cur" "$latest"
+    done
+    return 0
+}
+
+# ── dispatch ────────────────────────────────────────────────────
+main() {
+    channel_dispatch go \
+        go_ensure go_install_one go_update_one go_uninstall_one \
+        go_list_rows go_installed_by_bin go_query_outdated go_manifest_install \
+        "$@"
+}
+
+# install every selected eco.conf row for this channel.
+go_manifest_install() {
+    eco_manifest_install go_install_one "go install" "$(channel_detect go)"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
